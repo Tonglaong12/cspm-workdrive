@@ -927,6 +927,12 @@
                 อัปโหลดรูปจากเครื่อง
               </button>
 
+              <button id="detail-admin-move-btn" onclick="openAdminMoveModal('album', activeAlbumId)"
+                class="hidden px-3.5 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-sm font-medium rounded-xl flex items-center gap-1.5 transition cursor-pointer" title="ย้ายอัลบั้มนี้ไปยังหมวด/สังกัดอื่น (เฉพาะ Admin)">
+                <i data-lucide="folder-input" class="w-4 h-4"></i>
+                <span>ย้ายอัลบั้ม (Admin)</span>
+              </button>
+
               <button onclick="openEditAlbumModal(activeAlbumId)"
                 class="px-3.5 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-sm font-medium rounded-xl flex items-center gap-1.5 transition cursor-pointer" title="แก้ไขชื่อลูกค้า สังกัด Product วันที่ พ.ศ. หรือรูปหน้าปกอัลบั้ม">
                 <i data-lucide="pencil" class="w-4 h-4"></i>
@@ -2007,6 +2013,8 @@ create policy "Public Access workdrive-photos" on storage.objects
             const dispTeamOrProd = isNonScFacilityAlbum(alb) ? getFacTeamOfAlbum(alb) : alb.product;
             document.getElementById('detail-dept-badge').textContent = dispDiv;
             document.getElementById('detail-product-badge').textContent = dispTeamOrProd;
+      const moveAlbBtn = document.getElementById('detail-admin-move-btn');
+      if (moveAlbBtn) moveAlbBtn.classList.toggle('hidden', !isAdminUser());
           }
           renderPhotos();
         } else {
@@ -4837,6 +4845,10 @@ create policy "Public Access workdrive-photos" on storage.objects
                   <span class="px-2.5 py-1 rounded-full bg-white/95 text-slate-700 text-[11px] font-medium shadow-2xs">
                     ${isDirectProductCustomerFacClient(item.name) ? item.products.size + ' Product' : item.depts.size + ' สังกัด'}
                   </span>
+                  ${isAdminUser() ? `<button type="button" onclick="event.stopPropagation(); openAdminMoveModal('client', '${safeJsName}')"
+                    class="p-1.5 rounded-full bg-white/95 hover:bg-blue-50 text-blue-600 hover:text-blue-700 shadow-2xs transition cursor-pointer" title="ย้ายอัลบั้มทั้งหมดในโฟลเดอร์นี้ (Admin)">
+                    <i data-lucide="folder-input" class="w-3.5 h-3.5"></i>
+                  </button>` : ''}
                   <button type="button" onclick="event.stopPropagation(); openRenameFolderModal('client', '${safeJsName}')"
                     class="p-1.5 rounded-full bg-white/95 hover:bg-amber-50 text-slate-600 hover:text-amber-700 shadow-2xs transition cursor-pointer" title="แก้ไขชื่อลูกค้า / รูปหน้าปก">
                     <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
@@ -4885,6 +4897,10 @@ create policy "Public Access workdrive-photos" on storage.objects
               </div>
               <div class="flex items-center gap-2 shrink-0 text-xs">
                 <span class="font-semibold text-slate-700 mr-1">${item.photoCount} รูป</span>
+                ${isAdminUser() ? `<button type="button" onclick="event.stopPropagation(); openAdminMoveModal('client', '${safeJsName}')"
+                  class="p-1.5 rounded-lg hover:bg-blue-50 text-blue-500 hover:text-blue-700 transition cursor-pointer" title="ย้ายอัลบั้มทั้งหมดในโฟลเดอร์นี้ (Admin)">
+                  <i data-lucide="folder-input" class="w-3.5 h-3.5"></i>
+                </button>` : ''}
                 <button type="button" onclick="event.stopPropagation(); openRenameFolderModal('client', '${safeJsName}')"
                   class="p-1.5 rounded-lg hover:bg-amber-50 text-slate-400 hover:text-amber-700 transition cursor-pointer" title="แก้ไขชื่อลูกค้า / รูปหน้าปก">
                   <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
@@ -4961,6 +4977,10 @@ create policy "Public Access workdrive-photos" on storage.objects
                   : `<div class="w-full h-full cspm-hero-bg"></div>`
                 }
                 <div class="absolute top-3 right-3 flex items-center gap-1 z-10">
+                  ${isAdminUser() ? `<button type="button" onclick="event.stopPropagation(); openAdminMoveModal('dept', '${safeJsName}')"
+                    class="p-1.5 rounded-full bg-white/95 hover:bg-blue-50 text-blue-600 hover:text-blue-700 shadow-2xs transition cursor-pointer" title="ย้ายโฟลเดอร์นี้ไปยังหมวด/สังกัดอื่น (Admin)">
+                    <i data-lucide="folder-input" class="w-3.5 h-3.5"></i>
+                  </button>` : ''}
                   <button type="button" onclick="event.stopPropagation(); openRenameFolderModal('dept', '${safeJsName}')"
                     class="p-1.5 rounded-full bg-white/95 hover:bg-amber-50 text-slate-700 hover:text-amber-700 shadow-2xs transition cursor-pointer" title="แก้ไขชื่อ${subUnitLabel} / รูปหน้าปก">
                     <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
@@ -5004,6 +5024,10 @@ create policy "Public Access workdrive-photos" on storage.objects
               </div>
               <div class="flex items-center gap-2 shrink-0 text-xs">
                 <span class="font-semibold text-slate-700 mr-1">${item.photoCount} รูป</span>
+                ${isAdminUser() ? `<button type="button" onclick="event.stopPropagation(); openAdminMoveModal('dept', '${safeJsName}')"
+                  class="p-1.5 rounded-lg hover:bg-blue-50 text-blue-500 hover:text-blue-700 transition cursor-pointer" title="ย้ายโฟลเดอร์นี้ไปยังหมวด/สังกัดอื่น (Admin)">
+                  <i data-lucide="folder-input" class="w-3.5 h-3.5"></i>
+                </button>` : ''}
                 <button type="button" onclick="event.stopPropagation(); openRenameFolderModal('dept', '${safeJsName}')"
                   class="p-1.5 rounded-lg hover:bg-amber-50 text-slate-400 hover:text-amber-700 transition cursor-pointer" title="แก้ไขชื่อ${subUnitLabel} / รูปหน้าปก">
                   <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
@@ -5096,6 +5120,10 @@ create policy "Public Access workdrive-photos" on storage.objects
                   <span class="px-2.5 py-1 rounded-full bg-white/95 text-slate-700 text-[11px] font-medium shadow-2xs">
                     ${item.dateAlbums.length} วัน
                   </span>
+                  ${isAdminUser() ? `<button type="button" onclick="event.stopPropagation(); openAdminMoveModal('product', '${safeJsName}')"
+                    class="p-1.5 rounded-full bg-white/95 hover:bg-blue-50 text-blue-600 hover:text-blue-700 shadow-2xs transition cursor-pointer" title="ย้ายโฟลเดอร์นี้ (Admin)">
+                    <i data-lucide="folder-input" class="w-3.5 h-3.5"></i>
+                  </button>` : ''}
                   <button type="button" onclick="event.stopPropagation(); openRenameFolderModal('product', '${safeJsName}')"
                     class="p-1.5 rounded-full bg-white/95 hover:bg-amber-50 text-slate-600 hover:text-amber-700 shadow-2xs transition cursor-pointer" title="แก้ไขชื่อ Product / รูปหน้าปก">
                     <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
@@ -5233,6 +5261,10 @@ create policy "Public Access workdrive-photos" on storage.objects
                   <span class="px-2.5 py-1 rounded-full bg-white/95 text-slate-700 text-[11px] font-medium shadow-2xs">
                     ${item.dateAlbums.filter(d => !d.isFolderPlaceholder && d.thaiDate).length} วัน
                   </span>
+                  ${isAdminUser() ? `<button type="button" onclick="event.stopPropagation(); openAdminMoveModal('facCustomer', '${safeJsName}')"
+                    class="p-1.5 rounded-full bg-white/95 hover:bg-blue-50 text-blue-600 hover:text-blue-700 shadow-2xs transition cursor-pointer" title="ย้ายโฟลเดอร์นี้ (Admin)">
+                    <i data-lucide="folder-input" class="w-3.5 h-3.5"></i>
+                  </button>` : ''}
                   <button type="button" onclick="event.stopPropagation(); openRenameFolderModal('facCustomer', '${safeJsName}')"
                     class="p-1.5 rounded-full bg-white/95 hover:bg-amber-50 text-slate-600 hover:text-amber-700 shadow-2xs transition cursor-pointer" title="แก้ไขชื่อ Customer / รูปหน้าปก">
                     <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
@@ -5319,6 +5351,10 @@ create policy "Public Access workdrive-photos" on storage.objects
                   <span class="px-2.5 py-1 rounded-full bg-[#1B212C]/90 text-white text-[11px] font-medium border border-white/10">
                     ${escapeHtml(album.dept)}
                   </span>
+                  ${isAdminUser() ? `<button type="button" onclick="event.stopPropagation(); openAdminMoveModal('album', '${album.id}')"
+                    class="p-1.5 rounded-full bg-white/95 hover:bg-blue-50 text-blue-600 hover:text-blue-700 shadow-2xs transition cursor-pointer" title="ย้ายอัลบั้มนี้ไปยังหมวด/สังกัดอื่น (Admin)">
+                    <i data-lucide="folder-input" class="w-3.5 h-3.5"></i>
+                  </button>` : ''}
                   <button type="button" onclick="event.stopPropagation(); openEditAlbumModal('${album.id}')"
                     class="p-1.5 rounded-full bg-white/95 hover:bg-amber-50 text-slate-700 hover:text-amber-700 shadow-2xs transition cursor-pointer" title="แก้ไขวันที่ / ชื่อ / รูปหน้าปก">
                     <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
@@ -7118,6 +7154,253 @@ function openNewAlbumModal() {
         return getCustomerLevelAlbums(val);
       }
       return [];
+    }
+
+    // ==================== ADMIN MOVE ALBUM / FOLDER (ONLY FOR SARUNCHANA.H) ====================
+    let adminMoveState = { scope: null, targetValue: '', matchedAlbums: [] };
+
+    function collectAlbumsForAdminMove(scope, targetValue) {
+      const realAlbs = albums.filter(a => a && !a.isSystemLogContainer);
+      if (scope === 'album') {
+        const one = realAlbs.find(a => a.id === targetValue);
+        return one ? [one] : [];
+      }
+      if (scope === 'client') {
+        return realAlbs.filter(a => a.client === targetValue);
+      }
+      if (scope === 'dept') {
+        const isAc = isAirConditioningClientName(navPath.client);
+        const isFac = isNonScFacilityClient(navPath.client);
+        return realAlbs.filter(a =>
+          a.client === navPath.client &&
+          (isAc
+            ? (getFacCustomerOfAlbum(a) === targetValue)
+            : (isFac
+                ? (getFacDivisionOfAlbum(a) === targetValue || a.dept === targetValue)
+                : (a.dept === targetValue)))
+        );
+      }
+      if (scope === 'product') {
+        const isAc = isAirConditioningClientName(navPath.client);
+        const isFs = isFireSecurityClientName(navPath.client);
+        const isDirect = isDirectProductCustomerFacClient(navPath.client);
+        const isFac = isNonScFacilityClient(navPath.client) && !isDirect;
+        return realAlbs.filter(a =>
+          a.client === navPath.client &&
+          (isAc
+            ? (getFacCustomerOfAlbum(a) === navPath.dept && getAcJobTypeOfAlbum(a) === targetValue)
+            : (isFs
+                ? ((getFacDivisionOfAlbum(a) === navPath.dept || a.dept === navPath.dept) && getFacCustomerOfAlbum(a) === targetValue)
+                : (isDirect
+                    ? ((a.product || 'ไม่ระบุ Product') === targetValue)
+                    : (isFac
+                        ? ((getFacDivisionOfAlbum(a) === navPath.dept || a.dept === navPath.dept) && (getFacTeamOfAlbum(a) === targetValue || a.product === targetValue))
+                        : (a.dept === navPath.dept && a.product === targetValue)))))
+        );
+      }
+      if (scope === 'facCustomer') {
+        const isAc = isAirConditioningClientName(navPath.client);
+        const isFs = isFireSecurityClientName(navPath.client);
+        const isDirect = isDirectProductCustomerFacClient(navPath.client);
+        const isSc = isServiceCenterClientName(navPath.client);
+        return realAlbs.filter(a =>
+          a.client === navPath.client &&
+          (isAc
+            ? (getFacCustomerOfAlbum(a) === navPath.dept && getAcJobTypeOfAlbum(a) === navPath.product && (a.product || 'ไม่ระบุ Product') === targetValue)
+            : (isFs
+                ? ((getFacDivisionOfAlbum(a) === navPath.dept || a.dept === navPath.dept) && getFacCustomerOfAlbum(a) === navPath.product && (a.product || getFacTeamOfAlbum(a) || 'ไม่ระบุ Product') === targetValue)
+                : (isDirect
+                    ? ((a.product || 'ไม่ระบุ Product') === navPath.product && getFacCustomerOfAlbum(a) === targetValue)
+                    : (isSc
+                        ? (getScCenterOfAlbum(a) === navPath.dept && a.product === navPath.product && getScCustomerOfAlbum(a) === targetValue)
+                        : (getFacDivisionOfAlbum(a) === navPath.dept && getFacTeamOfAlbum(a) === navPath.product && getFacCustomerOfAlbum(a) === targetValue)))))
+        );
+      }
+      return [];
+    }
+
+    function refreshAdminMoveTargetSuggestions() {
+      const t = document.getElementById('admin-move-target-type').value;
+      const clients = Array.from(new Set(
+        albums.filter(a => a && !a.isSystemLogContainer && getAlbumType(a) === t).map(a => a.client).filter(Boolean)
+      ));
+      const dl = document.getElementById('admin-move-client-list');
+      if (dl) dl.innerHTML = clients.map(c => `<option value="${escapeHtml(c)}"></option>`).join('');
+      refreshAdminMoveDeptSuggestions();
+    }
+
+    function refreshAdminMoveDeptSuggestions() {
+      const targetClient = (document.getElementById('admin-move-target-client').value || '').trim();
+      const matching = albums.filter(a => a && !a.isSystemLogContainer && (!targetClient || a.client === targetClient));
+      const depts = Array.from(new Set([
+        ...matching.map(a => a.dept).filter(Boolean),
+        ...(isServiceCenterClientName(targetClient) ? getServiceCentersList() : []),
+        ...getDepartments()
+      ]));
+      const dl = document.getElementById('admin-move-dept-list');
+      if (dl) dl.innerHTML = depts.map(d => `<option value="${escapeHtml(d)}"></option>`).join('');
+    }
+
+    function openAdminMoveModal(scope, targetValue) {
+      if (!isAdminUser()) {
+        alert('เฉพาะบัญชีแอดมิน (sarunchana.h) เท่านั้นที่สามารถย้ายอัลบั้มได้');
+        return;
+      }
+      const matched = collectAlbumsForAdminMove(scope, targetValue);
+      if (matched.length === 0) {
+        alert('ไม่พบอัลบั้มที่จะย้าย');
+        return;
+      }
+      adminMoveState = { scope, targetValue, matchedAlbums: matched };
+      const ref = matched[0];
+      const totalPhotos = matched.reduce((s, a) => s + (a.photos ? a.photos.length : 0), 0);
+      const realDateCount = matched.filter(a => !a.isFolderPlaceholder && a.thaiDate).length;
+
+      let sourceLabel = '';
+      if (scope === 'album') {
+        sourceLabel = formatFullAlbumSyncLabel(ref);
+      } else if (scope === 'client') {
+        sourceLabel = `โฟลเดอร์ทั้งหมดใน "${targetValue}"`;
+      } else if (scope === 'dept') {
+        sourceLabel = `${navPath.client} > ${targetValue}`;
+      } else if (scope === 'product') {
+        sourceLabel = `${navPath.client} > ${navPath.dept !== '__DIRECT_FAC__' ? navPath.dept + ' > ' : ''}${targetValue}`;
+      } else if (scope === 'facCustomer') {
+        sourceLabel = `${navPath.client} > ${navPath.dept !== '__DIRECT_FAC__' ? navPath.dept + ' > ' : ''}${navPath.product} > ${targetValue}`;
+      }
+
+      document.getElementById('admin-move-source-desc').textContent = sourceLabel;
+      document.getElementById('admin-move-source-count').textContent = `จำนวน ${realDateCount || matched.length} อัลบั้ม • รวม ${totalPhotos} รูปภาพ`;
+
+      document.getElementById('admin-move-target-type').value = getAlbumType(ref);
+      document.getElementById('admin-move-target-client').value = ref.client || '';
+      document.getElementById('admin-move-target-dept').value = (scope === 'client') ? '' : (ref.dept || '');
+      document.getElementById('admin-move-target-product').value = (scope === 'album') ? (ref.product || '') : '';
+      document.getElementById('admin-move-target-faccust').value = (scope === 'album') ? (ref.facCustomer || ref.scCustomer || '') : '';
+
+      renderProductSuggestions();
+      refreshAdminMoveTargetSuggestions();
+      document.getElementById('admin-move-album-modal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeAdminMoveModal() {
+      document.getElementById('admin-move-album-modal').classList.add('hidden');
+      adminMoveState = { scope: null, targetValue: '', matchedAlbums: [] };
+    }
+
+    function submitAdminMoveAlbum(e) {
+      e.preventDefault();
+      if (!isAdminUser()) return;
+      const targetType = document.getElementById('admin-move-target-type').value === 'customer' ? 'customer' : 'facility';
+      const targetClient = (document.getElementById('admin-move-target-client').value || '').trim();
+      const targetDept = (document.getElementById('admin-move-target-dept').value || '').trim();
+      const targetProduct = (document.getElementById('admin-move-target-product').value || '').trim();
+      const targetFacCust = (document.getElementById('admin-move-target-faccust').value || '').trim();
+
+      if (!targetClient) {
+        alert('กรุณาระบุชื่อหมวด / ชื่อลูกค้าหลักปลายทาง');
+        return;
+      }
+
+      const toMoveIds = new Set(adminMoveState.matchedAlbums.map(a => a.id));
+      const toMove = albums.filter(a => a && toMoveIds.has(a.id));
+      if (toMove.length === 0) {
+        closeAdminMoveModal();
+        return;
+      }
+
+      const targetIsSc = isServiceCenterClientName(targetClient);
+      const sourceDesc = document.getElementById('admin-move-source-desc').textContent;
+      const destPreview = `${targetClient}${targetDept ? ' > ' + targetDept : ''}${targetProduct ? ' > ' + targetProduct : ''}`;
+
+      if (!confirm(`ยืนยันการย้ายอัลบั้มจำนวน ${toMove.length} รายการ
+จาก: ${sourceDesc}
+ไปยัง: ${destPreview}
+ใช่หรือไม่?`)) {
+        return;
+      }
+
+      captureTimeSnapshot(`ก่อนย้ายอัลบั้ม (${sourceDesc} -> ${destPreview})`);
+
+      const removedMergedIds = new Set();
+      let movedPhotosCount = 0;
+
+      toMove.forEach(alb => {
+        const nextDept = targetDept || alb.dept || 'ทั่วไป';
+        const nextProduct = targetProduct || alb.product || 'ทั่วไป';
+        const nextFacCust = targetFacCust || alb.facCustomer || alb.scCustomer || alb.siteName || '';
+
+        // Check if an identical date album already exists at the destination to merge cleanly
+        const existingDest = (!alb.isFolderPlaceholder && alb.thaiDate)
+          ? albums.find(other =>
+              other && !other.isSystemLogContainer && !other.isFolderPlaceholder &&
+              !toMoveIds.has(other.id) && !removedMergedIds.has(other.id) &&
+              other.client === targetClient &&
+              other.dept === nextDept &&
+              other.product === nextProduct &&
+              String(other.facCustomer || '') === String(nextFacCust || '') &&
+              other.thaiDate === alb.thaiDate
+            )
+          : null;
+
+        if (existingDest) {
+          const existingPhotoIds = new Set((existingDest.photos || []).map(p => p.id));
+          (alb.photos || []).forEach(p => {
+            if (p && !existingPhotoIds.has(p.id)) {
+              existingDest.photos.push(p);
+              existingPhotoIds.add(p.id);
+              movedPhotosCount++;
+            }
+          });
+          removedMergedIds.add(alb.id);
+        } else {
+          alb.type = targetType;
+          alb.client = targetClient;
+          alb.dept = nextDept;
+          alb.product = nextProduct;
+          alb.isServiceCenter = targetIsSc;
+          if (targetIsSc) {
+            alb.serviceCenter = nextDept;
+            if (nextFacCust) {
+              alb.scCustomer = nextFacCust;
+              alb.siteName = nextFacCust;
+              alb.facCustomer = nextFacCust;
+            }
+          } else {
+            alb.serviceCenter = '';
+            if (targetDept && alb.facDivision) alb.facDivision = nextDept;
+            if (targetProduct && alb.facTeam) alb.facTeam = nextProduct;
+            if (targetFacCust) alb.facCustomer = targetFacCust;
+          }
+          movedPhotosCount += (alb.photos || []).length;
+        }
+      });
+
+      if (removedMergedIds.size > 0) {
+        albums = albums.filter(a => !removedMergedIds.has(a.id));
+      }
+
+      recordActivityLog('add_photos', {
+        albumTitle: `ย้ายอัลบั้มไปยัง ${destPreview}`,
+        photoCount: movedPhotosCount,
+        detail: `แอดมิน ${currentUser.name} ย้ายอัลบั้ม (${toMove.length} อัลบั้ม, ${movedPhotosCount} รูป) จาก "${sourceDesc}" ไปยัง "${destPreview}"`
+      });
+
+      saveAlbums();
+      closeAdminMoveModal();
+
+      // Navigate cleanly to the destination folder
+      setCurrentAlbumType(targetType);
+      activeAlbumId = null;
+      navPath = {
+        client: targetClient,
+        dept: isDirectProductCustomerFacClient(targetClient) ? '__DIRECT_FAC__' : (targetDept || null),
+        product: targetProduct || null,
+        facCustomer: null
+      };
+      showFolderDashboard();
+      alert(`ย้ายอัลบั้มไปยัง "${destPreview}" เรียบร้อยแล้วครับ`);
     }
 
     function openRenameFolderModal(level, oldValue) {
@@ -9420,6 +9703,87 @@ function openNewAlbumModal() {
   </div>
 
 
+
+  <!-- ==================== MODAL: ADMIN MOVE ALBUM / FOLDER (ONLY FOR SARUNCHANA.H) ==================== -->
+  <div id="admin-move-album-modal" onclick="if(event.target === this) closeAdminMoveModal()"
+    class="hidden fixed inset-0 z-[68] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-100">
+      <div class="px-6 py-4 bg-[#1B212C] text-white flex items-center justify-between">
+        <h3 class="font-semibold text-sm flex items-center gap-2">
+          <i data-lucide="folder-input" class="w-4 h-4 text-blue-400"></i>
+          <span>ย้ายอัลบั้ม / โฟลเดอร์ (เฉพาะ Admin)</span>
+        </h3>
+        <button type="button" onclick="closeAdminMoveModal()" class="text-slate-400 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form onsubmit="submitAdminMoveAlbum(event)" class="p-6 space-y-4 max-h-[82vh] overflow-y-auto text-xs">
+        <div class="p-3.5 rounded-xl bg-blue-50/80 border border-blue-200/90 space-y-1">
+          <p class="font-bold text-blue-950 flex items-center gap-1.5">
+            <i data-lucide="info" class="w-3.5 h-3.5 text-blue-600 shrink-0"></i>
+            <span>ต้นทางที่จะย้าย:</span>
+          </p>
+          <p id="admin-move-source-desc" class="text-blue-900 font-semibold break-words">-</p>
+          <p id="admin-move-source-count" class="text-[11px] text-blue-700">-</p>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">1. โครงสร้างหลักปลายทาง *</label>
+            <select id="admin-move-target-type" onchange="refreshAdminMoveTargetSuggestions()"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-sm font-semibold focus:border-blue-500 outline-none">
+              <option value="facility">Facility Services</option>
+              <option value="customer">Customer</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">2. หมวด / ชื่อลูกค้าหลักปลายทาง (เช่น Service Center (RPS)) *</label>
+            <input id="admin-move-target-client" type="text" required list="admin-move-client-list" oninput="refreshAdminMoveDeptSuggestions()"
+              placeholder="เลือกหรือพิมพ์ เช่น Service Center (RPS)"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-sm focus:border-blue-500 outline-none" />
+            <datalist id="admin-move-client-list"></datalist>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">3. สังกัด / ศูนย์บริการภาค / Teams ปลายทาง (เว้นว่าง = คงชื่อเดิมของแต่ละอัลบั้ม)</label>
+            <input id="admin-move-target-dept" type="text" list="admin-move-dept-list"
+              placeholder="เช่น พิษณุโลก, กรุงเทพ, Tanee Teams..."
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-sm focus:border-blue-500 outline-none" />
+            <datalist id="admin-move-dept-list"></datalist>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">4. Product ปลายทาง (เว้นว่าง = คงค่าเดิมของแต่ละอัลบั้ม)</label>
+            <input id="admin-move-target-product" type="text" list="product-suggestions"
+              placeholder="เว้นว่างไว้เพื่อคง Product เดิม"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-sm focus:border-blue-500 outline-none" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">5. Customer ย่อย / Site งานปลายทาง (ไม่บังคับ — เว้นว่าง = คงค่าเดิม)</label>
+            <input id="admin-move-target-faccust" type="text" list="customer-suggestions"
+              placeholder="เว้นว่างไว้เพื่อคงชื่อลูกค้าย่อยเดิม"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-sm focus:border-blue-500 outline-none" />
+          </div>
+        </div>
+
+        <p class="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
+          * รูปภาพทั้งหมดในอัลบั้มจะถูกย้ายตามไปด้วยอย่างปลอดภัย หากปลายทางมีอัลบั้มวันที่และรายละเอียดเดียวกันอยู่แล้ว ระบบจะรวมรูปภาพเข้าด้วยกันให้อัตโนมัติ
+        </p>
+
+        <div class="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+          <button type="button" onclick="closeAdminMoveModal()" class="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium cursor-pointer">ยกเลิก</button>
+          <button id="admin-move-submit-btn" type="submit"
+            class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer">
+            <i data-lucide="folder-input" class="w-4 h-4"></i>
+            <span>ยืนยันการย้ายอัลบั้ม</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <!-- ==================== MODAL: MOVE SELECTED PHOTOS TO ANOTHER ALBUM ==================== -->
   <div id="move-photos-modal" onclick="if(event.target === this) closeMovePhotosModal()"
