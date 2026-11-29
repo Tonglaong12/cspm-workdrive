@@ -2943,6 +2943,7 @@ create policy "Public Access workdrive-photos" on storage.objects
 
     function logout() {
       document.body.classList.remove('cspm-admin');
+      lastPushedNavKey = '';
       hideWelcomeSplash();
       stopPresenceTracking();
       localStorage.removeItem(USER_KEY);
@@ -3668,9 +3669,120 @@ create policy "Public Access workdrive-photos" on storage.objects
       }
 
       applyInstallBannerVisibility();
+      lastPushedNavKey = '';
       goHome();
+      syncNavHistoryState(true);
       startPresenceTracking();
     }
+
+    // ==================== BROWSER HISTORY & MOUSE BACKWARD/FORWARD NAVIGATION ====================
+    let isRestoringHistoryState = false;
+    let skipNextPopState = false;
+    let lastPushedNavKey = '';
+
+    function buildNavHistoryState() {
+      return {
+        cspmNav: true,
+        albumType: currentAlbumType,
+        isServiceCenterFlow: !!isServiceCenterFlow,
+        scPath: {
+          center: (scPath && scPath.center) || null,
+          product: (scPath && scPath.product) || null,
+          site: (scPath && scPath.site) || null
+        },
+        navPath: {
+          client: (navPath && navPath.client) || null,
+          dept: (navPath && navPath.dept) || null,
+          product: (navPath && navPath.product) || null,
+          facCustomer: (navPath && navPath.facCustomer) || null
+        },
+        activeAlbumId: activeAlbumId || null,
+        activePhotoId: activePhotoId || null
+      };
+    }
+
+    function syncNavHistoryState(useReplace = false) {
+      if (!currentUser || isRestoringHistoryState) return;
+      if (typeof window.history === 'undefined' || typeof window.history.pushState !== 'function') return;
+      const state = buildNavHistoryState();
+      const key = JSON.stringify(state);
+      if (!useReplace && key === lastPushedNavKey) return;
+      try {
+        if (useReplace || !lastPushedNavKey) {
+          window.history.replaceState(state, '');
+        } else {
+          window.history.pushState(state, '');
+        }
+        lastPushedNavKey = key;
+      } catch (e) {}
+    }
+
+    window.addEventListener('popstate', (e) => {
+      if (skipNextPopState) {
+        skipNextPopState = false;
+        return;
+      }
+      if (!currentUser) return;
+      const st = e.state;
+      if (!st || !st.cspmNav) return;
+
+      isRestoringHistoryState = true;
+      try {
+        // Hide any open dropdown popovers
+        const onlinePop = document.getElementById('online-popover');
+        if (onlinePop) onlinePop.classList.add('hidden');
+        const settingsPop = document.getElementById('user-settings-popover');
+        if (settingsPop) settingsPop.classList.add('hidden');
+
+        // Close lightbox if target state does not have an active photo
+        if (!st.activePhotoId && activePhotoId) {
+          const lbModal = document.getElementById('lightbox-modal');
+          if (lbModal) lbModal.classList.add('hidden');
+          activePhotoId = null;
+        }
+
+        currentAlbumType = (st.albumType === 'customer' || st.albumType === 'facility') ? st.albumType : 'facility';
+        try { localStorage.setItem(TYPE_TAB_KEY, currentAlbumType); } catch (err) {}
+        isServiceCenterFlow = !!st.isServiceCenterFlow;
+        scPath = st.scPath
+          ? { center: st.scPath.center || null, product: st.scPath.product || null, site: st.scPath.site || null }
+          : { center: null, product: null, site: null };
+        navPath = st.navPath
+          ? {
+              client: st.navPath.client || null,
+              dept: st.navPath.dept || null,
+              product: st.navPath.product || null,
+              facCustomer: st.navPath.facCustomer || null
+            }
+          : { client: null, dept: null, product: null, facCustomer: null };
+
+        if (st.activeAlbumId) {
+          const albExists = albums.find(a => a && a.id === st.activeAlbumId);
+          if (albExists) {
+            openAlbum(st.activeAlbumId);
+            if (st.activePhotoId && (albExists.photos || []).some(p => p.id === st.activePhotoId)) {
+              openLightbox(st.activePhotoId);
+            }
+          } else {
+            activeAlbumId = null;
+            showFolderDashboard();
+          }
+        } else {
+          activeAlbumId = null;
+          showFolderDashboard();
+        }
+        lastPushedNavKey = JSON.stringify(buildNavHistoryState());
+      } finally {
+        isRestoringHistoryState = false;
+      }
+    });
+
+    // Keyboard shortcut: Esc closes photo lightbox
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && activePhotoId) {
+        closeLightbox();
+      }
+    });
 
     // ==================== 4-LEVEL HIERARCHICAL NAVIGATION ====================
     function goHome() {
@@ -3726,6 +3838,7 @@ create policy "Public Access workdrive-photos" on storage.objects
       updateStats();
       renderBreadcrumbAndHeaders();
       renderCurrentLevelFolders();
+      syncNavHistoryState(false);
       sendPresenceHeartbeat();
       lucide.createIcons();
     }
@@ -5162,11 +5275,16 @@ create policy "Public Access workdrive-photos" on storage.objects
                       <i data-lucide="images" class="w-3.5 h-3.5 text-[#EB2D2D]"></i>
                       ${album.photos.length} รูป
                     </span>
-                    ${isAdminUser() ? (
-                      (album.downloadHistory && album.downloadHistory.length > 0)
+                    ${isAdminUser() ? (() => {
+                      const cr = getAlbumCreatorInfo(album);
+                      const crBadge = cr
+                        ? `<span onclick="event.stopPropagation(); openAdminLogsModal('status')" class="px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-semibold" title="สร้างอัลบั้มโดย ${escapeHtml(cr.username)}${cr.timeThai ? ' เมื่อ ' + escapeHtml(cr.timeThai) : ''}">สร้างโดย: ${escapeHtml(cr.username)}</span>`
+                        : '';
+                      const dlBadge = (album.downloadHistory && album.downloadHistory.length > 0)
                         ? `<span onclick="event.stopPropagation(); openAdminLogsModal('status')" class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold" title="ดาวน์โหลดแล้ว ${album.downloadHistory.length} ครั้ง ล่าสุดโดย ${escapeHtml(album.downloadHistory[0].username)}">โหลดแล้ว (${album.downloadHistory.length})</span>`
-                        : `<span onclick="event.stopPropagation(); openAdminLogsModal('status')" class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-medium">ยังไม่โหลด</span>`
-                    ) : ''}
+                        : `<span onclick="event.stopPropagation(); openAdminLogsModal('status')" class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-medium">ยังไม่โหลด</span>`;
+                      return crBadge + dlBadge;
+                    })() : ''}
                   </div>
                   <span class="text-[#EB2D2D] font-medium flex items-center gap-0.5 shrink-0">เปิดดูรูปภาพ <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></span>
                 </div>
@@ -5787,15 +5905,21 @@ function openNewAlbumModal() {
           serviceCenter: isSc ? scCenter : '',
           siteName: isSc ? scSite : '',
           scCustomer: isSc ? scSite : '',
+          createdBy: currentUser ? currentUser.name : 'unknown',
+          createdByDept: currentUser ? (currentUser.dept || '-') : '-',
+          createdAtThai: getThaiNowFormatted(),
+          createdAtMs: Date.now(),
           coverUrl: finalCover,
           coverPosition: finalCover ? (pendingNewAlbumCoverPos || '50% 50%') : '50% 50%',
           photos: []
         };
         albums.unshift(newAlb);
+        const fullNewAlbTitle = formatFullAlbumSyncLabel(newAlb) || `${client} • ${dept} • ${product} (${thaiDate})`;
         recordActivityLog('create_album', {
-          albumTitle: `${client} • ${dept} • ${product} (${thaiDate})`,
-          client, dept, product, thaiDate,
-          detail: `สร้างอัลบั้มงานใหม่${note ? ' (' + note + ')' : ''}`
+          albumId: newId,
+          albumTitle: fullNewAlbTitle,
+          client, dept, product, facCustomer, thaiDate,
+          detail: `สร้างอัลบั้มงานใหม่: ${fullNewAlbTitle}${note ? ' (' + note + ')' : ''}`
         });
         saveAlbums();
         closeNewAlbumModal();
@@ -5869,12 +5993,19 @@ function openNewAlbumModal() {
             ? ` • <button type="button" onclick="openAdminLogsModal('status')" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-semibold text-[11px] cursor-pointer hover:bg-blue-100">ดาวน์โหลดแล้ว ${album.downloadHistory.length} ครั้ง (ล่าสุด: ${escapeHtml(album.downloadHistory[0].username)} เมื่อ ${escapeHtml(album.downloadHistory[0].thaiTimestamp)})</button>`
             : ` • <button type="button" onclick="openAdminLogsModal('status')" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold text-[11px] cursor-pointer hover:bg-amber-100">สถานะ Admin: ยังไม่เคยดาวน์โหลดอัลบั้มนี้</button>`)
         : '';
+      const adminCreatorBadge = isAdminUser() ? (() => {
+        const cr = getAlbumCreatorInfo(album);
+        return cr
+          ? ` • <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 font-semibold text-[11px]">สร้างอัลบั้มโดย: ${escapeHtml(cr.username)}${cr.timeThai ? ' (' + escapeHtml(cr.timeThai) + ')' : ''}</span>`
+          : '';
+      })() : '';
       document.getElementById('detail-meta').innerHTML = `
         <span><strong>รายละเอียด:</strong> ${escapeHtml(album.note || '-')}</span> •
-        <span><strong>จำนวนรูปภาพ:</strong> ${album.photos.length} รูป</span>${adminDlBadge}
+        <span><strong>จำนวนรูปภาพ:</strong> ${album.photos.length} รูป</span>${adminCreatorBadge}${adminDlBadge}
       `;
       renderPhotos();
       updateUploaderAndAdminCloudPanels();
+      syncNavHistoryState(false);
       sendPresenceHeartbeat();
       lucide.createIcons();
     }
@@ -6204,12 +6335,22 @@ function openNewAlbumModal() {
       document.getElementById('lb-title').textContent = photo.caption || 'ภาพถ่ายหน้างาน';
       document.getElementById('lb-meta').textContent = `${album.client} • ${album.dept} • ${album.product} • วันที่ ${album.thaiDate} • ถ่ายโดย: ${photo.takenBy} (${formatBytes(photo.sizeBytes)})`;
       document.getElementById('lightbox-modal').classList.remove('hidden');
+      syncNavHistoryState(false);
       lucide.createIcons();
     }
 
     function closeLightbox() {
       document.getElementById('lightbox-modal').classList.add('hidden');
+      const hadPhoto = !!activePhotoId;
       activePhotoId = null;
+      if (hadPhoto && !isRestoringHistoryState) {
+        const curSt = window.history && window.history.state;
+        if (curSt && curSt.cspmNav && curSt.activePhotoId) {
+          lastPushedNavKey = JSON.stringify(buildNavHistoryState());
+          skipNextPopState = true;
+          try { window.history.back(); } catch (e) { skipNextPopState = false; }
+        }
+      }
     }
 
     function editLightboxCaption() {
@@ -8247,6 +8388,38 @@ function openNewAlbumModal() {
       alert(`กู้คืนรูปภาพทั้งหมด ${count} รูป กลับเข้าอัลบั้มเรียบร้อยแล้วครับ`);
     }
 
+    function getAlbumCreatorInfo(alb) {
+      if (!alb || alb.isSystemLogContainer) return null;
+      if (alb.createdBy) {
+        return {
+          username: alb.createdBy,
+          dept: alb.createdByDept || alb.dept || '-',
+          timeThai: alb.createdAtThai || ''
+        };
+      }
+      // Fallback for older albums created before createdBy was saved: check activity logs
+      const logC = albums.find(a => a && a.id === '__cspm_activity_logs__');
+      if (logC && Array.isArray(logC.logs)) {
+        const hit = logC.logs.find(l =>
+          l && l.actionType === 'create_album' && (
+            (l.albumId && l.albumId === alb.id) ||
+            (l.client === alb.client && l.dept === alb.dept && l.product === alb.product && l.thaiDate === alb.thaiDate)
+          )
+        );
+        if (hit && hit.username) {
+          return { username: hit.username, dept: hit.dept || '-', timeThai: hit.thaiTimestamp || '' };
+        }
+      }
+      // Fallback 2: earliest photo uploader
+      if (Array.isArray(alb.photos) && alb.photos.length > 0) {
+        const lastP = alb.photos[alb.photos.length - 1];
+        if (lastP && lastP.takenBy) {
+          return { username: lastP.takenBy, dept: alb.dept || '-', timeThai: '' };
+        }
+      }
+      return null;
+    }
+
     function renderAdminAlbumStatusList() {
       if (!isAdminUser()) return;
       const realAlbums = albums.filter(a => !a.isSystemLogContainer);
@@ -8268,9 +8441,11 @@ function openNewAlbumModal() {
       }
 
       if (query) {
-        filtered = filtered.filter(a =>
-          `${a.client} ${a.dept} ${a.product} ${a.thaiDate} ${a.note || ''}`.toLowerCase().includes(query)
-        );
+        filtered = filtered.filter(a => {
+          const creator = getAlbumCreatorInfo(a);
+          const creatorName = creator ? creator.username : '';
+          return `${a.client} ${a.facCustomer || ''} ${a.scCustomer || ''} ${a.siteName || ''} ${a.dept} ${a.product} ${a.thaiDate} ${a.note || ''} ${creatorName}`.toLowerCase().includes(query);
+        });
       }
 
       const listEl = document.getElementById('admin-alb-status-list');
@@ -8283,19 +8458,26 @@ function openNewAlbumModal() {
         const hist = Array.isArray(alb.downloadHistory) ? alb.downloadHistory : [];
         const isDl = hist.length > 0;
         const latest = isDl ? hist[0] : null;
+        const creator = getAlbumCreatorInfo(alb);
+        const custExtra = (alb.facCustomer || alb.scCustomer || alb.siteName || '').trim();
+        const titleDisplay = (custExtra && custExtra !== alb.client) ? `${alb.client} • ${custExtra}` : alb.client;
         return `
           <div onclick="closeAdminLogsModal(); openAlbum('${alb.id}')"
             class="p-3.5 bg-white hover:bg-slate-50 rounded-xl border ${isDl ? 'border-blue-200/90' : 'border-amber-200/90'} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 cursor-pointer transition">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-1.5">
-                <span class="font-bold text-xs text-slate-900">${escapeHtml(alb.client)}</span>
+                <span class="font-bold text-xs text-slate-900">${escapeHtml(titleDisplay)}</span>
                 <span class="px-2 py-0.2 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">${escapeHtml(alb.dept)}</span>
                 <span class="px-2 py-0.2 rounded bg-red-50 text-[#EB2D2D] font-mono font-bold text-[10px]">${escapeHtml(alb.thaiDate)}</span>
               </div>
               <p class="text-[11px] text-slate-600 truncate mt-0.5">${escapeHtml(alb.product)} • <strong>${alb.photos.length} รูป</strong></p>
+              <p class="text-[11px] text-purple-700 mt-0.5 flex items-center gap-1">
+                <i data-lucide="user-plus" class="w-3 h-3 shrink-0"></i>
+                <span>สร้างอัลบั้มโดย: <strong>${escapeHtml(creator ? creator.username : 'ไม่ระบุ (สร้างก่อนอัปเดต)')}</strong>${creator && creator.timeThai ? ` • เมื่อ ${escapeHtml(creator.timeThai)}` : ''}</span>
+              </p>
               ${isDl
-                ? `<p class="text-[11px] text-blue-700 mt-1">ล่าสุด: <strong>${escapeHtml(latest.username)}</strong> (${escapeHtml(latest.method)}) เมื่อ ${escapeHtml(latest.thaiTimestamp)}</p>`
-                : `<p class="text-[11px] text-amber-700 mt-1">ยังไม่มีการดาวน์โหลดอัลบั้มนี้ (ZIP / NAS)</p>`
+                ? `<p class="text-[11px] text-blue-700 mt-0.5">ดาวน์โหลดล่าสุด: <strong>${escapeHtml(latest.username)}</strong> (${escapeHtml(latest.method)}) เมื่อ ${escapeHtml(latest.thaiTimestamp)}</p>`
+                : `<p class="text-[11px] text-amber-700 mt-0.5">ยังไม่มีการดาวน์โหลดอัลบั้มนี้ (ZIP / NAS)</p>`
               }
             </div>
             <div class="shrink-0">
@@ -8343,10 +8525,13 @@ function openNewAlbumModal() {
       const query = (document.getElementById('admin-log-search').value || '').trim().toLowerCase();
 
       // Update summary counts
+      const createCount = logs.filter(l => l.actionType === 'create_album').length;
       const addCount = logs.filter(l => l.actionType === 'add_photos').length;
       const delCount = logs.filter(l => ['delete_album', 'delete_folder', 'delete_photos'].includes(l.actionType)).length;
       const dlCount = logs.filter(l => ['download_zip', 'download_photo', 'export_nas'].includes(l.actionType)).length;
 
+      const createStatEl = document.getElementById('admin-stat-create');
+      if (createStatEl) createStatEl.textContent = createCount;
       document.getElementById('admin-stat-add').textContent = addCount;
       document.getElementById('admin-stat-del').textContent = delCount;
       document.getElementById('admin-stat-dl').textContent = dlCount;
@@ -8386,7 +8571,7 @@ function openNewAlbumModal() {
 
       const badgeConfig = {
         add_photos: { label: 'เพิ่มรูปภาพ', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: 'image-plus' },
-        create_album: { label: 'สร้างอัลบั้ม', cls: 'bg-slate-100 text-slate-700 border-slate-200', icon: 'folder-plus' },
+        create_album: { label: 'สร้างอัลบั้มใหม่', cls: 'bg-purple-50 text-purple-700 border-purple-200', icon: 'folder-plus' },
         delete_album: { label: 'ลบอัลบั้ม', cls: 'bg-red-50 text-[#EB2D2D] border-red-200', icon: 'trash-2' },
         delete_folder: { label: 'ลบโฟลเดอร์', cls: 'bg-red-50 text-[#EB2D2D] border-red-200', icon: 'folder-x' },
         delete_photos: { label: 'ลบรูปภาพ', cls: 'bg-rose-50 text-rose-700 border-rose-200', icon: 'trash' },
@@ -9328,7 +9513,16 @@ function openNewAlbumModal() {
 
         <!-- ==================== TAB 2: FULL ACTIVITY TIMELINE LOGS ==================== -->
         <div id="admin-panel-logs" class="hidden space-y-4">
-          <div class="grid grid-cols-3 gap-3">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div onclick="document.getElementById('admin-log-type-filter').value='album'; renderAdminLogsList();"
+              class="p-3 rounded-xl bg-purple-50/80 hover:bg-purple-100/80 border border-purple-200/80 flex items-center justify-between cursor-pointer transition" title="คลิกเพื่อกรองดูเฉพาะรายการสร้างอัลบั้ม">
+              <div>
+                <p class="text-[11px] text-purple-700 font-medium">สร้างอัลบั้มใหม่</p>
+                <p id="admin-stat-create" class="text-lg font-bold text-purple-900">0</p>
+              </div>
+              <i data-lucide="folder-plus" class="w-5 h-5 text-purple-600"></i>
+            </div>
+
             <div class="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200/80 flex items-center justify-between">
               <div>
                 <p class="text-[11px] text-emerald-700 font-medium">เพิ่มรูปภาพ</p>
