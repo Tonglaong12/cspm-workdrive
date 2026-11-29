@@ -181,6 +181,16 @@
     html.dark-theme input::placeholder {
       color: #64748B !important;
     }
+    html.dark-theme #search-input,
+    html.dark-theme #search-input-mobile {
+      background-color: #1F2630 !important;
+      border-color: rgba(235, 45, 45, 0.75) !important;
+      color: #F8FAFC !important;
+    }
+    html.dark-theme #search-input::placeholder,
+    html.dark-theme #search-input-mobile::placeholder {
+      color: #CBD5E1 !important;
+    }
     html.dark-theme .hover\:bg-slate-50:hover,
     html.dark-theme .hover\:bg-slate-100:hover,
     html.dark-theme .hover\:bg-red-50\/40:hover {
@@ -606,10 +616,10 @@
 
         <!-- Global Search -->
         <div class="hidden md:flex flex-1 max-w-md relative">
-          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+          <i data-lucide="search" class="w-4 h-4 text-[#EB2D2D] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
           <input id="search-input" type="text" oninput="renderCurrentView()"
             placeholder="ค้นหาชื่อลูกค้า, สังกัด, Product, วันที่ พ.ศ. หรือรหัสงาน..."
-            class="w-full pl-10 pr-4 py-2 bg-[#F5F7FA] hover:bg-slate-200/60 focus:bg-white rounded-xl text-sm border border-transparent focus:border-[#EB2D2D] outline-none transition" />
+            class="w-full pl-10 pr-4 py-2 bg-red-50/75 hover:bg-red-50 focus:bg-white rounded-xl text-sm font-medium text-slate-900 placeholder:text-slate-600 border-2 border-[#EB2D2D]/60 focus:border-[#EB2D2D] focus:ring-4 focus:ring-[#EB2D2D]/15 shadow-2xs outline-none transition" />
         </div>
 
         <!-- User Profile, Online Presence & Actions -->
@@ -768,10 +778,10 @@
       <!-- Mobile Search -->
       <div class="md:hidden px-4 pb-3">
         <div class="relative">
-          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+          <i data-lucide="search" class="w-4 h-4 text-[#EB2D2D] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
           <input id="search-input-mobile" type="text" oninput="syncSearch(this.value)"
             placeholder="ค้นหาชื่อลูกค้า, สังกัด, Product, วันที่ พ.ศ...."
-            class="w-full pl-10 pr-4 py-2 bg-[#F5F7FA] rounded-xl text-sm outline-none" />
+            class="w-full pl-10 pr-4 py-2 bg-red-50/75 focus:bg-white rounded-xl text-sm font-medium text-slate-900 placeholder:text-slate-600 border-2 border-[#EB2D2D]/60 focus:border-[#EB2D2D] focus:ring-4 focus:ring-[#EB2D2D]/15 shadow-2xs outline-none transition" />
         </div>
       </div>
     </header>
@@ -846,12 +856,6 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-
-            <button id="manage-products-toolbar-btn" type="button" onclick="openManageProductsModal()"
-              class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer" title="ดูและลบรายชื่อ Product">
-              <i data-lucide="package-x" class="w-4 h-4 text-[#EB2D2D]"></i>
-              <span>จัดการชื่อ Product</span>
-            </button>
 
             <button id="contextual-add-btn" onclick="openNewAlbumModal()"
               class="px-3.5 py-2 rounded-xl bg-[#1B212C] hover:bg-slate-800 text-white text-xs font-medium flex items-center gap-1.5 transition cursor-pointer">
