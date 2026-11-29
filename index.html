@@ -352,6 +352,9 @@
       animation: tab-icon-wiggle 0.6s ease-in-out;
     }
 
+  
+    /* ===== Cloud setup is for the admin only ===== */
+    body:not(.cspm-admin) [onclick*="openCloudConfigModal"] { display: none !important; }
   </style>
 </head>
 <body class="antialiased selection:bg-[#EB2D2D] selection:text-white">
@@ -1441,7 +1444,14 @@ create policy "Public Access workdrive-photos" on storage.objects
       if (desc && subText) desc.textContent = subText;
     }
 
+    function requireAdminForCloudConfig() {
+      if (isAdminUser()) return true;
+      alert('เฉพาะแอดมิน (Sarunchana.h) เท่านั้นที่ตั้งค่า Cloud แชร์ทั้งทีมได้ครับ');
+      return false;
+    }
+
     function openCloudConfigModal() {
+      if (!requireAdminForCloudConfig()) return;
       const cfg = getActiveCloudConfig();
       document.getElementById('sb-url-input').value = cfg ? cfg.url : '';
       document.getElementById('sb-key-input').value = cfg ? cfg.anonKey : '';
@@ -1476,6 +1486,7 @@ create policy "Public Access workdrive-photos" on storage.objects
     }
 
     async function saveAndConnectCloud() {
+      if (!requireAdminForCloudConfig()) return;
       const url = document.getElementById('sb-url-input').value.trim().replace(/\/+$/, '');
       const anonKey = document.getElementById('sb-key-input').value.trim();
       if (!url || !anonKey) {
@@ -1506,6 +1517,7 @@ create policy "Public Access workdrive-photos" on storage.objects
     }
 
     function disconnectCloudConfig() {
+      if (!requireAdminForCloudConfig()) return;
       localStorage.removeItem(CLOUD_CFG_KEY);
       supabaseClient = null;
       isCloudConnected = false;
@@ -2930,6 +2942,7 @@ create policy "Public Access workdrive-photos" on storage.objects
     }
 
     function logout() {
+      document.body.classList.remove('cspm-admin');
       hideWelcomeSplash();
       stopPresenceTracking();
       localStorage.removeItem(USER_KEY);
@@ -3637,6 +3650,7 @@ create policy "Public Access workdrive-photos" on storage.objects
     }
 
     function showApp() {
+      document.body.classList.toggle('cspm-admin', isAdminUser());
       document.getElementById('login-screen').classList.add('hidden');
       document.getElementById('app-screen').classList.remove('hidden');
       document.getElementById('user-display-name').textContent = currentUser.name;
