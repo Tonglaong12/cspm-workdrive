@@ -4508,7 +4508,11 @@ create policy "Public Access workdrive-photos" on storage.objects
     }
 
     function getScCenterOfAlbum(a) {
-      return (a.serviceCenter || a.client || 'SC สำนักงานใหญ่').trim();
+      const sc = String((a && a.serviceCenter) || '').trim();
+      if (sc) return sc;
+      const d = String((a && a.dept) || '').trim();
+      if (d && !isServiceCenterDeptName(d)) return d;
+      return String((a && a.client) || 'SC สำนักงานใหญ่').trim();
     }
 
 
@@ -5207,7 +5211,7 @@ create policy "Public Access workdrive-photos" on storage.objects
                 : (isDirectFacCtx
                     ? ((a.product || 'ไม่ระบุ Product') === navPath.product)
                     : (isScCustCtx
-                        ? (getScCenterOfAlbum(a) === navPath.dept && (a.product || '') === navPath.product)
+                        ? ((getScCenterOfAlbum(a) === navPath.dept || a.dept === navPath.dept) && (a.product || 'ไม่ระบุ Product') === navPath.product)
                         : (getFacDivisionOfAlbum(a) === navPath.dept && getFacTeamOfAlbum(a) === navPath.product)))))
         );
         const custMap = new Map();
@@ -5305,7 +5309,7 @@ create policy "Public Access workdrive-photos" on storage.objects
               : (isDirectFacCtx
                   ? ((a.product || 'ไม่ระบุ Product') === navPath.product && (!navPath.facCustomer || getFacCustomerOfAlbum(a) === navPath.facCustomer))
                   : (isServiceCenterClientName(navPath.client)
-                      ? (getScCenterOfAlbum(a) === navPath.dept && a.product === navPath.product && (!navPath.facCustomer || getScCustomerOfAlbum(a) === navPath.facCustomer))
+                      ? ((getScCenterOfAlbum(a) === navPath.dept || a.dept === navPath.dept) && (a.product || 'ไม่ระบุ Product') === navPath.product && (!navPath.facCustomer || getScCustomerOfAlbum(a) === navPath.facCustomer))
                       : (isFacDateCtx
                           ? (getFacDivisionOfAlbum(a) === navPath.dept && getFacTeamOfAlbum(a) === navPath.product && (!navPath.facCustomer || getFacCustomerOfAlbum(a) === navPath.facCustomer))
                           : (a.dept === navPath.dept && a.product === navPath.product))))))
@@ -7134,7 +7138,7 @@ function openNewAlbumModal() {
         (isDirect
           ? ((a.product || 'ไม่ระบุ Product') === navPath.product)
           : (isSc
-              ? (getScCenterOfAlbum(a) === navPath.dept && (a.product || '') === navPath.product)
+              ? ((getScCenterOfAlbum(a) === navPath.dept || a.dept === navPath.dept) && (a.product || 'ไม่ระบุ Product') === navPath.product)
               : (getFacDivisionOfAlbum(a) === navPath.dept && getFacTeamOfAlbum(a) === navPath.product))) &&
         !isCustomerlessPlaceholder(a) &&
         customerNameOfAlbumHere(a) === custName
@@ -7212,7 +7216,7 @@ function openNewAlbumModal() {
                 : (isDirect
                     ? ((a.product || 'ไม่ระบุ Product') === navPath.product && getFacCustomerOfAlbum(a) === targetValue)
                     : (isSc
-                        ? (getScCenterOfAlbum(a) === navPath.dept && a.product === navPath.product && getScCustomerOfAlbum(a) === targetValue)
+                        ? ((getScCenterOfAlbum(a) === navPath.dept || a.dept === navPath.dept) && (a.product || 'ไม่ระบุ Product') === navPath.product && getScCustomerOfAlbum(a) === targetValue)
                         : (getFacDivisionOfAlbum(a) === navPath.dept && getFacTeamOfAlbum(a) === navPath.product && getFacCustomerOfAlbum(a) === targetValue)))))
         );
       }
