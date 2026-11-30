@@ -1838,9 +1838,13 @@ create policy "Public Access workdrive-photos" on storage.objects
 
       try {
         const blob = dataUrlToBlob(photoObj.dataUrl);
-        const filePath = `${albumId}/${photoObj.id}.jpg`;
+        const isWebp = blob.type === 'image/webp';
+        const ext = isWebp ? 'webp' : 'jpg';
+        const contentType = isWebp ? 'image/webp' : 'image/jpeg';
+        const filePath = `${albumId}/${photoObj.id}.${ext}`;
+
         const { error: upErr } = await withTimeout(
-          supabaseClient.storage.from(PHOTO_BUCKET).upload(filePath, blob, { contentType: 'image/jpeg', upsert: true }),
+          supabaseClient.storage.from(PHOTO_BUCKET).upload(filePath, blob, { contentType, upsert: true }),
           90000, 'upload'
         );
         if (upErr) throw upErr;
@@ -6216,7 +6220,7 @@ function openNewAlbumModal() {
         reader.onload = (e) => {
           const img = new Image();
           img.onload = () => {
-            const MAX_WIDTH = 1280;
+            const MAX_WIDTH = 1200;
             let width = img.width;
             let height = img.height;
 
@@ -6247,7 +6251,11 @@ function openNewAlbumModal() {
               ctx.fillText(stampText, 16, height - Math.round(barHeight * 0.34));
             }
 
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+            // แปลงเป็น WebP (ถ้าเบราว์เซอร์ไม่รองรับจะสลับกลับเป็น JPEG ให้อัตโนมัติ)
+            let dataUrl = canvas.toDataURL('image/webp', 0.72);
+            if (!dataUrl.startsWith('data:image/webp')) {
+              dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+            }
             const sizeBytes = Math.round((dataUrl.length * 3) / 4);
             resolve({ dataUrl, sizeBytes });
           };
@@ -6289,10 +6297,13 @@ function openNewAlbumModal() {
       btn.disabled = true;
       btn.textContent = (isCloudConnected && navigator.onLine) ? 'กำลังอัปโหลดขึ้น Cloud...' : 'กำลังบันทึก...';
 
-      const processedPhotos = [];
       const uploadStartMs = Date.now();
       const albSyncLabel = formatFullAlbumSyncLabel(album);
       const totalUp = pendingUploadItems.length;
+      const CONCURRENCY = 2; // อัปโหลดพร้อมกันทีละ 2 รูป
+      const processedPhotos = new Array(totalUp);
+      let completedCount = 0;
+
       setLastEditedAlbumContext(albSyncLabel, `เพิ่มรูปภาพ ${totalUp} รูป`);
       setLiveCloudSyncProgress(albSyncLabel, 10, uploadStartMs, true, {
         action: `กำลังอัปโหลดรูปภาพ 0/${totalUp} รูป`,
@@ -6300,25 +6311,25 @@ function openNewAlbumModal() {
         totalCount: totalUp,
         doneCount: 0
       });
-      for (let i = 0; i < totalUp; i++) {
-        const item = pendingUploadItems[i];
-        const stepPct = 10 + Math.round(((i + 0.5) / totalUp) * 55);
-        setLiveCloudSyncProgress(albSyncLabel, stepPct, uploadStartMs, true, {
-          action: `กำลังอัปโหลดรูปภาพ ${i + 1}/${totalUp} รูป`,
-          remainingCount: totalUp - i,
-          totalCount: totalUp,
-          doneCount: i
-        });
-        const uploaded = await uploadPhotoBlobToStorage(album.id, item);
-        processedPhotos.push(uploaded);
-        const donePct = 10 + Math.round(((i + 1) / totalUp) * 55);
-        setLiveCloudSyncProgress(albSyncLabel, donePct, uploadStartMs, true, {
-          action: `อัปโหลดแล้ว ${i + 1}/${totalUp} รูป`,
-          remainingCount: Math.max(1, totalUp - (i + 1)),
-          totalCount: totalUp,
-          doneCount: i + 1
-        });
-      }
+
+      const queue = pendingUploadItems.map((item, index) => ({ item, index }));
+      const workers = Array.from({ length: Math.min(CONCURRENCY, totalUp) }, async () => {
+        while (queue.length > 0) {
+          const { item, index } = queue.shift();
+          const uploaded = await uploadPhotoBlobToStorage(album.id, item);
+          processedPhotos[index] = uploaded;
+          completedCount++;
+          const donePct = 10 + Math.round((completedCount / totalUp) * 65);
+          setLiveCloudSyncProgress(albSyncLabel, donePct, uploadStartMs, true, {
+            action: `อัปโหลดแล้ว ${completedCount}/${totalUp} รูป`,
+            remainingCount: Math.max(1, totalUp - completedCount),
+            totalCount: totalUp,
+            doneCount: completedCount
+          });
+        }
+      });
+
+      await Promise.all(workers);
 
       album.photos.unshift(...processedPhotos);
       const sampleNames = processedPhotos.slice(0, 3).map(p => p.caption || 'ภาพถ่าย').join(', ');
@@ -6334,7 +6345,7 @@ function openNewAlbumModal() {
       saveAlbums();
       if (isCloudConnected && supabaseClient && navigator.onLine) {
         try {
-          setLiveCloudSyncProgress(albSyncLabel, 82, uploadStartMs, true);
+          setLiveCloudSyncProgress(albSyncLabel, 85, uploadStartMs, true);
           await pushTeamStateToCloud();
         } catch (syncErr) {
           console.warn('Immediate sync after photo save failed, queued for retry:', syncErr);
