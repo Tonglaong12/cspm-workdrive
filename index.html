@@ -34,6 +34,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root {
@@ -945,10 +946,10 @@
                 <span>สร้างรายงาน FM-FS-17</span>
               </button>
 
-              <button onclick="openExportModal('nas', activeAlbumId)"
-                class="px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer" title="เลือกเดือนและอัลบั้มเพื่อบันทึกลง NAS ของบริษัทโดยตรง">
-                <i data-lucide="server" class="w-4 h-4"></i>
-                <span>บันทึกลง NAS</span>
+              <button onclick="openExportModal('gdrive', activeAlbumId)"
+                class="px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer" title="เลือกเดือนและอัลบั้มเพื่อบันทึกลง Google Drive">
+                <i data-lucide="cloud-upload" class="w-4 h-4"></i>
+                <span>บันทึกลง Google Drive</span>
               </button>
 
               <button onclick="openExportModal('zip', activeAlbumId)"
@@ -1031,8 +1032,8 @@
           <button type="button" onclick="openFmFs17Report(null, false)" class="px-3 py-1.5 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-700 font-semibold border border-violet-200 transition cursor-pointer flex items-center gap-1.5" title="เปิดหน้าสร้างรายงานสรุปผลการปฏิบัติงาน FM-FS-17">
             <i data-lucide="file-text" class="w-3.5 h-3.5"></i> สร้างรายงาน FM-FS-17
           </button>
-          <button type="button" onclick="openExportModal('nas', null)" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold border border-blue-200 transition cursor-pointer flex items-center gap-1.5" title="เลือกเดือนและอัลบั้มเพื่อบันทึกลง NAS">
-            <i data-lucide="server" class="w-3.5 h-3.5"></i> บันทึกลง NAS
+          <button type="button" onclick="openExportModal('gdrive', null)" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold border border-blue-200 transition cursor-pointer flex items-center gap-1.5" title="เลือกเดือนและอัลบั้มเพื่อบันทึกลง Google Drive">
+            <i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i> บันทึกลง Google Drive
           </button>
           <button type="button" onclick="syncFromCloud(true)" class="px-3 py-1.5 rounded-xl bg-[#F5F7FA] hover:bg-slate-200/70 text-slate-700 font-medium border border-slate-200 transition cursor-pointer flex items-center gap-1">
             <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> รีเฟรชข้อมูลทีม
@@ -1110,9 +1111,12 @@
 
           <!-- Service Center -> ศูนย์บริการภาค -->
           <div id="album-sc-region-box" class="hidden space-y-1.5 pt-1 border-t border-indigo-200/80">
-            <div class="flex items-center justify-between">
-              <label class="block text-xs font-semibold text-indigo-900">เลือกศูนย์บริการภาค *</label>
-              <button type="button" onclick="document.getElementById('album-sc-add-center-box').classList.toggle('hidden')"
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <label class="block text-xs font-semibold text-indigo-900">เลือกศูนย์บริการภาค *</label>
+                <span id="album-sc-fixed-badge" class="hidden px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold">ล็อกตามศูนย์ที่เลือก</span>
+              </div>
+              <button id="album-sc-add-center-btn" type="button" onclick="document.getElementById('album-sc-add-center-box').classList.toggle('hidden')"
                 class="text-[11px] font-semibold text-indigo-600 hover:underline cursor-pointer">+ เพิ่มศูนย์บริการภาค</button>
             </div>
             <select id="album-album-sc-center"
@@ -3991,8 +3995,9 @@ create policy "Public Access workdrive-photos" on storage.objects
         const raw = localStorage.getItem(SERVICE_CENTER_KEY);
         const list = raw ? JSON.parse(raw) : [...DEFAULT_SERVICE_CENTERS];
         const fromAlbums = albums
-          .filter(a => a && !a.isSystemLogContainer && a.isServiceCenter && a.serviceCenter)
-          .map(a => a.serviceCenter);
+          .filter(a => a && !a.isSystemLogContainer && (a.isServiceCenter || isServiceCenterClientName(a.client)))
+          .map(a => (a.serviceCenter || a.dept || '').trim())
+          .filter(Boolean);
         return Array.from(new Set([...(Array.isArray(list) ? list : DEFAULT_SERVICE_CENTERS), ...fromAlbums]));
       } catch (e) {
         return [...DEFAULT_SERVICE_CENTERS];
@@ -4099,13 +4104,25 @@ create policy "Public Access workdrive-photos" on storage.objects
       }
     }
 
+    function getCurrentSelectedScCenter() {
+      if (isServiceCenterFlow && scPath && scPath.center) return String(scPath.center).trim();
+      if (navPath && isServiceCenterClientName(navPath.client) && navPath.dept && navPath.dept !== '__DIRECT_FAC__') {
+        return String(navPath.dept).trim();
+      }
+      return '';
+    }
+
     function populateScCenterSelect(selectId, selectedVal) {
       const sel = document.getElementById(selectId);
       if (!sel) return;
+      const cleanSelected = String(selectedVal || '').trim();
       const centers = getServiceCentersList();
+      if (cleanSelected && !centers.includes(cleanSelected)) {
+        centers.unshift(cleanSelected);
+      }
       sel.innerHTML = centers.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-      if (selectedVal && centers.includes(selectedVal)) {
-        sel.value = selectedVal;
+      if (cleanSelected) {
+        sel.value = cleanSelected;
       }
     }
 
@@ -5821,7 +5838,27 @@ create policy "Public Access workdrive-photos" on storage.objects
         if (fsBox) fsBox.classList.add('hidden');
         if (acBox) acBox.classList.add('hidden');
         if (scBox) scBox.classList.remove('hidden');
-        populateScCenterSelect('album-album-sc-center', scPath.center || '');
+        const scSel = document.getElementById('album-album-sc-center');
+        const scAddBtn = document.getElementById('album-sc-add-center-btn');
+        const scAddBox = document.getElementById('album-sc-add-center-box');
+        const scFixedBadge = document.getElementById('album-sc-fixed-badge');
+        const lockedCenter = getCurrentSelectedScCenter();
+        const targetCenter = lockedCenter || (scSel ? scSel.value : '') || '';
+        populateScCenterSelect('album-album-sc-center', targetCenter);
+        if (scSel) {
+          if (lockedCenter) {
+            scSel.disabled = true;
+            scSel.className = 'w-full px-3.5 py-2 rounded-xl border border-indigo-300 bg-indigo-50/70 text-indigo-950 font-semibold text-sm cursor-not-allowed outline-none';
+            if (scFixedBadge) scFixedBadge.classList.remove('hidden');
+            if (scAddBtn) scAddBtn.classList.add('hidden');
+            if (scAddBox) scAddBox.classList.add('hidden');
+          } else {
+            scSel.disabled = false;
+            scSel.className = 'w-full px-3.5 py-2 rounded-xl border border-indigo-200 bg-white text-sm focus:border-indigo-500 outline-none';
+            if (scFixedBadge) scFixedBadge.classList.add('hidden');
+            if (scAddBtn) scAddBtn.classList.remove('hidden');
+          }
+        }
         if (clientLabel) clientLabel.textContent = '1. Facility Services (Service Center) *';
         if (prodLabel) prodLabel.textContent = '3. Product *';
         if (custInp && custInp.closest('div')) {
@@ -6675,9 +6712,19 @@ function openNewAlbumModal() {
       }
     }
 
-    // ==================== UNIFIED EXPORT ENGINE: SELECT MONTH & ALBUMS (NAS & ZIP) ====================
-    let exportTargetMode = 'nas'; // 'nas' or 'zip'
+    // ==================== UNIFIED EXPORT ENGINE: SELECT MONTH & ALBUMS (GOOGLE DRIVE & ZIP) ====================
+    let exportTargetMode = 'gdrive'; // 'gdrive' or 'zip'
+    let gdriveSaveMethod = 'api'; // 'api' (Google Drive Online) or 'desktop' (Google Drive for Desktop folder)
     let exportSelectedAlbumIds = new Set();
+    let gdriveAccessToken = null;
+    let gdriveTokenExpiryMs = 0;
+
+    const GDRIVE_CFG_KEY = 'cspm_workdrive_gdrive_cfg_v1';
+    // หากต้องการฝัง Google OAuth Client ID และ Folder ID ไว้ให้ทุกคนในทีมใช้ได้ทันที สามารถใส่ค่าไว้ที่นี่ได้
+    const EMBEDDED_GDRIVE_CONFIG = {
+      clientId: '',
+      rootFolderId: ''
+    };
 
     const THAI_MONTH_NAMES = [
       '', 'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
@@ -6709,26 +6756,96 @@ function openNewAlbumModal() {
       return cleaned || 'ไม่ระบุ';
     }
 
-    function switchExportModalMode(mode) {
-      exportTargetMode = mode === 'zip' ? 'zip' : 'nas';
-      const tabNas = document.getElementById('export-tab-nas');
-      const tabZip = document.getElementById('export-tab-zip');
-      const nasOptions = document.getElementById('export-nas-options');
-      const nasHint = document.getElementById('export-platform-hint');
+    function extractGdriveFolderId(input) {
+      const raw = String(input || '').trim();
+      if (!raw) return '';
+      const matchFolder = raw.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+      if (matchFolder && matchFolder[1]) return matchFolder[1];
+      const matchId = raw.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      if (matchId && matchId[1]) return matchId[1];
+      return raw.replace(/[^a-zA-Z0-9_-]/g, '');
+    }
+
+    function getGdriveConfig() {
+      let saved = {};
+      try {
+        saved = JSON.parse(localStorage.getItem(GDRIVE_CFG_KEY) || '{}') || {};
+      } catch (e) {}
+      return {
+        clientId: String(saved.clientId || EMBEDDED_GDRIVE_CONFIG.clientId || '').trim(),
+        rootFolderId: String(saved.rootFolderId || EMBEDDED_GDRIVE_CONFIG.rootFolderId || '').trim(),
+        method: saved.method === 'desktop' ? 'desktop' : 'api'
+      };
+    }
+
+    function saveGdriveConfigFromInputs() {
+      const clientInp = document.getElementById('gdrive-client-id-input');
+      const folderInp = document.getElementById('gdrive-folder-id-input');
+      const cfg = {
+        clientId: clientInp ? clientInp.value.trim() : getGdriveConfig().clientId,
+        rootFolderId: folderInp ? folderInp.value.trim() : getGdriveConfig().rootFolderId,
+        method: gdriveSaveMethod
+      };
+      try {
+        localStorage.setItem(GDRIVE_CFG_KEY, JSON.stringify(cfg));
+      } catch (e) {}
+      return cfg;
+    }
+
+    function switchGdriveMethod(method) {
+      gdriveSaveMethod = method === 'desktop' ? 'desktop' : 'api';
+      const btnApi = document.getElementById('gdrive-method-api-btn');
+      const btnDesktop = document.getElementById('gdrive-method-desktop-btn');
+      const apiBox = document.getElementById('gdrive-api-config-box');
+      const desktopBox = document.getElementById('gdrive-desktop-hint-box');
+      const hintEl = document.getElementById('export-platform-hint');
       const startBtn = document.getElementById('export-start-btn');
 
-      if (exportTargetMode === 'nas') {
-        tabNas.className = 'flex-1 py-2 px-3 rounded-lg text-xs font-semibold bg-blue-600 text-white shadow-2xs transition cursor-pointer flex items-center justify-center gap-1.5';
+      if (gdriveSaveMethod === 'api') {
+        if (btnApi) btnApi.className = 'flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold bg-blue-600 text-white shadow-2xs transition cursor-pointer flex items-center justify-center gap-1';
+        if (btnDesktop) btnDesktop.className = 'flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center justify-center gap-1';
+        if (apiBox) apiBox.classList.remove('hidden');
+        if (desktopBox) desktopBox.classList.add('hidden');
+        if (exportTargetMode === 'gdrive') {
+          if (hintEl) hintEl.textContent = 'อัปโหลดขึ้น Google Drive ออนไลน์ได้ทั้ง PC และมือถือ';
+          if (startBtn) startBtn.innerHTML = '<i data-lucide="cloud-upload" class="w-4 h-4"></i> อัปโหลดขึ้น Google Drive';
+        }
+      } else {
+        if (btnDesktop) btnDesktop.className = 'flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold bg-blue-600 text-white shadow-2xs transition cursor-pointer flex items-center justify-center gap-1';
+        if (btnApi) btnApi.className = 'flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center justify-center gap-1';
+        if (apiBox) apiBox.classList.add('hidden');
+        if (desktopBox) desktopBox.classList.remove('hidden');
+        if (exportTargetMode === 'gdrive') {
+          if (hintEl) hintEl.textContent = 'รองรับ Chrome / Edge บน PC ที่ติดตั้ง Google Drive for Desktop';
+          if (startBtn) startBtn.innerHTML = '<i data-lucide="folder-check" class="w-4 h-4"></i> เลือกโฟลเดอร์ Google Drive และบันทึก';
+        }
+      }
+      saveGdriveConfigFromInputs();
+      lucide.createIcons();
+    }
+
+    function switchExportModalMode(mode) {
+      exportTargetMode = mode === 'zip' ? 'zip' : 'gdrive';
+      const tabGdrive = document.getElementById('export-tab-nas');
+      const tabZip = document.getElementById('export-tab-zip');
+      const gdriveOptions = document.getElementById('export-nas-options');
+      const gdriveMethodBox = document.getElementById('export-gdrive-method-box');
+      const platformHint = document.getElementById('export-platform-hint');
+      const startBtn = document.getElementById('export-start-btn');
+
+      if (exportTargetMode === 'gdrive') {
+        tabGdrive.className = 'flex-1 py-2 px-3 rounded-lg text-xs font-semibold bg-blue-600 text-white shadow-2xs transition cursor-pointer flex items-center justify-center gap-1.5';
         tabZip.className = 'flex-1 py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center justify-center gap-1.5';
-        nasOptions.classList.remove('hidden');
-        nasHint.textContent = 'รองรับ Chrome / Edge บน PC ออฟฟิศ';
+        gdriveOptions.classList.remove('hidden');
+        if (gdriveMethodBox) gdriveMethodBox.classList.remove('hidden');
         startBtn.className = 'px-5 py-2.5 rounded-xl font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer flex items-center gap-1.5 text-xs';
-        startBtn.innerHTML = '<i data-lucide="folder-check" class="w-4 h-4"></i> เลือกโฟลเดอร์ NAS และบันทึก';
+        switchGdriveMethod(gdriveSaveMethod);
       } else {
         tabZip.className = 'flex-1 py-2 px-3 rounded-lg text-xs font-semibold bg-emerald-600 text-white shadow-2xs transition cursor-pointer flex items-center justify-center gap-1.5';
-        tabNas.className = 'flex-1 py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center justify-center gap-1.5';
-        nasOptions.classList.add('hidden');
-        nasHint.textContent = 'รองรับทั้งคอมพิวเตอร์ และมือถือ iPhone / Android';
+        tabGdrive.className = 'flex-1 py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center justify-center gap-1.5';
+        gdriveOptions.classList.add('hidden');
+        if (gdriveMethodBox) gdriveMethodBox.classList.add('hidden');
+        platformHint.textContent = 'รองรับทั้งคอมพิวเตอร์ และมือถือ iPhone / Android';
         startBtn.className = 'px-5 py-2.5 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs cursor-pointer flex items-center gap-1.5 text-xs';
         startBtn.innerHTML = '<i data-lucide="archive" class="w-4 h-4"></i> ดาวน์โหลดไฟล์ ZIP';
       }
@@ -6752,6 +6869,14 @@ function openNewAlbumModal() {
       progBox.classList.add('hidden');
       statusMsg.classList.add('hidden');
       clearCb.checked = false;
+
+      // Load saved Google Drive configuration
+      const gCfg = getGdriveConfig();
+      const clientInp = document.getElementById('gdrive-client-id-input');
+      const folderInp = document.getElementById('gdrive-folder-id-input');
+      if (clientInp) clientInp.value = gCfg.clientId;
+      if (folderInp) folderInp.value = gCfg.rootFolderId;
+      gdriveSaveMethod = gCfg.method || 'api';
 
       // Populate Month/Year dropdown sorted newest first
       const monthSet = new Set();
@@ -6791,14 +6916,15 @@ function openNewAlbumModal() {
         albumsWithPhotos.forEach(a => exportSelectedAlbumIds.add(a.id));
       }
 
-      switchExportModalMode(mode || 'nas');
+      const normalizedMode = (mode === 'zip') ? 'zip' : 'gdrive';
+      switchExportModalMode(normalizedMode);
       renderExportAlbumChecklist(false);
       modal.classList.remove('hidden');
       lucide.createIcons();
     }
 
     function openNasExportModal(mode) {
-      openExportModal('nas', mode === 'single' ? activeAlbumId : null);
+      openExportModal('gdrive', mode === 'single' ? activeAlbumId : null);
     }
 
     function downloadAlbumZip() {
@@ -6893,7 +7019,7 @@ function openNewAlbumModal() {
       countEl.textContent = `เลือกแล้ว ${activeSelectedAlbums.length} อัลบั้ม • รวมทั้งหมด ${totalPics} รูปภาพ`;
     }
 
-    function showNasStatus(isError, text) {
+    function showNasStatus(isError, text, isHtml = false) {
       const box = document.getElementById('nas-status-msg');
       box.classList.remove('hidden', 'bg-red-50', 'text-red-700', 'border-red-200', 'bg-emerald-50', 'text-emerald-700', 'border-emerald-200', 'border');
       box.classList.add('border');
@@ -6902,7 +7028,11 @@ function openNewAlbumModal() {
       } else {
         box.classList.add('bg-emerald-50', 'text-emerald-700', 'border-emerald-200');
       }
-      box.textContent = text;
+      if (isHtml) {
+        box.innerHTML = text;
+      } else {
+        box.textContent = text;
+      }
     }
 
     async function fetchPhotoAsBlob(dataUrl) {
@@ -6917,8 +7047,10 @@ function openNewAlbumModal() {
     function executeExportAction() {
       if (exportTargetMode === 'zip') {
         executeSelectedZipDownload();
+      } else if (gdriveSaveMethod === 'desktop') {
+        executeDirectGdriveDesktopSave();
       } else {
-        executeDirectNasSave();
+        executeGdriveApiUpload();
       }
     }
 
@@ -7018,19 +7150,235 @@ function openNewAlbumModal() {
       }
     }
 
-    async function executeDirectNasSave() {
+    // ==================== GOOGLE DRIVE API HELPERS ====================
+    function requestGdriveAccessToken(clientId) {
+      return new Promise((resolve, reject) => {
+        if (gdriveAccessToken && Date.now() < gdriveTokenExpiryMs - 60000) {
+          resolve(gdriveAccessToken);
+          return;
+        }
+        if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
+          reject(new Error('ไม่สามารถโหลด Google Sign-In ได้ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่'));
+          return;
+        }
+        try {
+          const tokenClient = window.google.accounts.oauth2.initTokenClient({
+            client_id: clientId,
+            scope: 'https://www.googleapis.com/auth/drive',
+            callback: (resp) => {
+              if (resp && resp.error) {
+                reject(new Error(resp.error_description || resp.error));
+                return;
+              }
+              if (!resp || !resp.access_token) {
+                reject(new Error('ไม่ได้รับสิทธิ์เข้าถึง Google Drive'));
+                return;
+              }
+              gdriveAccessToken = resp.access_token;
+              gdriveTokenExpiryMs = Date.now() + ((Number(resp.expires_in) || 3500) * 1000);
+              resolve(gdriveAccessToken);
+            },
+            error_callback: (err) => {
+              reject(new Error((err && err.message) || 'ยกเลิกการเข้าสู่ระบบ Google'));
+            }
+          });
+          tokenClient.requestAccessToken({ prompt: gdriveAccessToken ? '' : 'consent' });
+        } catch (e) {
+          reject(e);
+        }
+      });
+    }
+
+    async function gdriveFindOrCreateFolder(accessToken, folderName, parentId = null) {
+      const escapedName = String(folderName || 'ไม่ระบุ').replace(/'/g, "\\'");
+      let q = `mimeType='application/vnd.google-apps.folder' and name='${escapedName}' and trashed=false`;
+      if (parentId) {
+        q += ` and '${parentId}' in parents`;
+      } else {
+        q += ` and 'root' in parents`;
+      }
+
+      const searchUrl = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+      const searchResp = await fetch(searchUrl, {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      });
+      if (!searchResp.ok) {
+        const errText = await searchResp.text();
+        throw new Error(`ค้นหาโฟลเดอร์บน Google Drive ไม่สำเร็จ (${searchResp.status}): ${errText.slice(0, 120)}`);
+      }
+      const searchData = await searchResp.json();
+      if (searchData.files && searchData.files.length > 0) {
+        return searchData.files[0].id;
+      }
+
+      const metadata = {
+        name: folderName,
+        mimeType: 'application/vnd.google-apps.folder'
+      };
+      if (parentId) metadata.parents = [parentId];
+
+      const createResp = await fetch('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(metadata)
+      });
+      if (!createResp.ok) {
+        const errText = await createResp.text();
+        throw new Error(`สร้างโฟลเดอร์ "${folderName}" บน Google Drive ไม่สำเร็จ (${createResp.status}): ${errText.slice(0, 120)}`);
+      }
+      const created = await createResp.json();
+      return created.id;
+    }
+
+    async function gdriveUploadFile(accessToken, fileName, blob, mimeType, parentId) {
+      const metadata = {
+        name: fileName,
+        parents: [parentId]
+      };
+      const form = new FormData();
+      form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+      form.append('file', blob.type ? blob : new Blob([blob], { type: mimeType || 'application/octet-stream' }));
+
+      const uploadResp = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`
+        },
+        body: form
+      });
+      if (!uploadResp.ok) {
+        const errText = await uploadResp.text();
+        throw new Error(`อัปโหลดไฟล์ "${fileName}" ไม่สำเร็จ (${uploadResp.status}): ${errText.slice(0, 120)}`);
+      }
+      return await uploadResp.json();
+    }
+
+    async function executeGdriveApiUpload() {
       const filtered = getFilteredExportableAlbums();
       const targetAlbums = filtered.filter(a => exportSelectedAlbumIds.has(a.id));
 
       if (targetAlbums.length === 0) {
-        showNasStatus(true, 'กรุณาติ๊กเลือกอย่างน้อย 1 อัลบั้มที่ต้องการบันทึกลง NAS');
+        showNasStatus(true, 'กรุณาติ๊กเลือกอย่างน้อย 1 อัลบั้มที่ต้องการบันทึกลง Google Drive');
+        return;
+      }
+
+      const cfg = saveGdriveConfigFromInputs();
+      if (!cfg.clientId) {
+        showNasStatus(true, 'กรุณากรอก Google OAuth Client ID ก่อน (หรือสลับไปใช้แท็บ "โฟลเดอร์ Google Drive บนเครื่อง PC" หากติดตั้ง Google Drive for Desktop ไว้แล้ว)');
+        return;
+      }
+
+      const startBtn = document.getElementById('export-start-btn');
+      const progBox = document.getElementById('nas-progress-box');
+      const progLabel = document.getElementById('nas-progress-label');
+      const progPct = document.getElementById('nas-progress-pct');
+      const progBar = document.getElementById('nas-progress-bar');
+      const shouldClearCloud = document.getElementById('nas-clear-cloud-checkbox').checked;
+
+      startBtn.disabled = true;
+      progBox.classList.remove('hidden');
+      progLabel.textContent = 'กำลังขอสิทธิ์เชื่อมต่อบัญชี Google Drive...';
+      progPct.textContent = '0%';
+      progBar.style.width = '0%';
+      document.getElementById('nas-status-msg').classList.add('hidden');
+
+      try {
+        const accessToken = await requestGdriveAccessToken(cfg.clientId);
+        const customRootId = extractGdriveFolderId(cfg.rootFolderId);
+        const rootFolderId = customRootId || await gdriveFindOrCreateFolder(accessToken, 'CSPM_WorkDrive', null);
+
+        const folderCache = new Map();
+        const getOrCreateCached = async (name, parentId) => {
+          const key = `${parentId}::${name}`;
+          if (folderCache.has(key)) return folderCache.get(key);
+          const id = await gdriveFindOrCreateFolder(accessToken, name, parentId);
+          folderCache.set(key, id);
+          return id;
+        };
+
+        const totalPhotos = targetAlbums.reduce((sum, a) => sum + a.photos.length, 0);
+        let savedCount = 0;
+
+        for (const alb of targetAlbums) {
+          progLabel.textContent = `กำลังสร้างโฟลเดอร์บน Google Drive: ${alb.client} (${alb.thaiDate})...`;
+          const clientFolderId = await getOrCreateCached(sanitizeFolderName(alb.client), rootFolderId);
+          const deptFolderId = await getOrCreateCached(sanitizeFolderName(alb.dept), clientFolderId);
+          const prodFolderId = await getOrCreateCached(sanitizeFolderName(alb.product), deptFolderId);
+          const dateFolderId = await getOrCreateCached(sanitizeFolderName(alb.thaiDate), prodFolderId);
+
+          // Upload summary metadata text file inside the date folder
+          try {
+            const infoText = [
+              `บริษัท ซีเอสพีเอ็ม (ประเทศไทย) จำกัด - CSPM WorkDrive`,
+              `ชื่อลูกค้า: ${alb.client}`,
+              `สังกัด: ${alb.dept}`,
+              `Product: ${alb.product}`,
+              `วันที่เข้าหน้างาน (พ.ศ.): ${alb.thaiDate}`,
+              `รายละเอียดเพิ่มเติม: ${alb.note || '-'}`,
+              `จำนวนรูปภาพทั้งหมด: ${alb.photos.length} รูป`,
+              `วันที่สำรองลง Google Drive: ${new Date().toLocaleString('th-TH')}`
+            ].join('\r\n');
+            await gdriveUploadFile(accessToken, 'รายละเอียดงาน.txt', new Blob([infoText], { type: 'text/plain;charset=utf-8' }), 'text/plain', dateFolderId);
+          } catch (metaErr) {}
+
+          // Upload each photo file
+          for (let i = 0; i < alb.photos.length; i++) {
+            const photo = alb.photos[i];
+            const safeCaption = sanitizeFolderName(photo.caption || `photo_${i + 1}`);
+            const fileName = `${String(i + 1).padStart(2, '0')}_${safeCaption}.jpg`;
+
+            progLabel.textContent = `กำลังอัปโหลดขึ้น Google Drive: ${alb.client} (${alb.thaiDate}) — ${fileName}`;
+            const blob = await fetchPhotoAsBlob(photo.dataUrl);
+            await gdriveUploadFile(accessToken, fileName, blob, blob.type || 'image/jpeg', dateFolderId);
+
+            savedCount++;
+            const pct = Math.round((savedCount / totalPhotos) * 100);
+            progPct.textContent = `${pct}%`;
+            progBar.style.width = `${pct}%`;
+          }
+        }
+
+        progLabel.textContent = `บันทึกลง Google Drive สำเร็จครบทั้ง ${savedCount} รูป!`;
+        targetAlbums.forEach(a => markAlbumDownloaded(a, 'บันทึกลง Google Drive', a.photos.length));
+        const gdriveAlbList = targetAlbums.map(a => `${a.client} (${a.thaiDate})`).join(', ');
+        recordActivityLog('export_gdrive', {
+          albumTitle: targetAlbums.length === 1
+            ? `${targetAlbums[0].client} • ${targetAlbums[0].dept} • ${targetAlbums[0].product} (${targetAlbums[0].thaiDate})`
+            : `บันทึกลง Google Drive รวม ${targetAlbums.length} อัลบั้ม`,
+          photoCount: savedCount,
+          detail: `บันทึกลง Google Drive — ${targetAlbums.length} อัลบั้ม (${savedCount} รูป): ${gdriveAlbList}`
+        });
+        saveAlbums();
+
+        const driveFolderUrl = `https://drive.google.com/drive/folders/${encodeURIComponent(rootFolderId)}`;
+        showNasStatus(false, `อัปโหลดขึ้น Google Drive เรียบร้อยแล้ว (${targetAlbums.length} อัลบั้ม รวม ${savedCount} รูป) <a href="${driveFolderUrl}" target="_blank" rel="noopener" class="underline font-bold ml-1">เปิดดูโฟลเดอร์ใน Google Drive →</a>`, true);
+        if (shouldClearCloud) {
+          openGdriveClearCloudConfirmModal(targetAlbums, savedCount, driveFolderUrl, '');
+        }
+      } catch (err) {
+        console.error('Google Drive Upload Error:', err);
+        showNasStatus(true, `เกิดข้อผิดพลาดในการบันทึกลง Google Drive: ${err.message || err}`);
+      } finally {
+        startBtn.disabled = false;
+        lucide.createIcons();
+      }
+    }
+
+    async function executeDirectGdriveDesktopSave() {
+      const filtered = getFilteredExportableAlbums();
+      const targetAlbums = filtered.filter(a => exportSelectedAlbumIds.has(a.id));
+
+      if (targetAlbums.length === 0) {
+        showNasStatus(true, 'กรุณาติ๊กเลือกอย่างน้อย 1 อัลบั้มที่ต้องการบันทึกลง Google Drive');
         return;
       }
 
       // Check browser support for File System Access API (Chrome / Edge Desktop)
       if (typeof window.showDirectoryPicker !== 'function') {
-        showNasStatus(true, 'เบราว์เซอร์บนอุปกรณ์นี้ (เช่น มือถือ) ไม่รองรับการเขียนลงไดรฟ์ NAS โดยตรง กำลังดาวน์โหลดเป็นไฟล์ ZIP แทน...');
-        await executeSelectedZipDownload();
+        showNasStatus(true, 'เบราว์เซอร์บนอุปกรณ์นี้ไม่รองรับการเลือกโฟลเดอร์ Google Drive บนเครื่อง แนะนำให้ใช้โหมด "Google Drive ออนไลน์ (Google Account)" หรือดาวน์โหลดเป็นไฟล์ ZIP แทนครับ');
         return;
       }
 
@@ -7042,7 +7390,7 @@ function openNewAlbumModal() {
       const shouldClearCloud = document.getElementById('nas-clear-cloud-checkbox').checked;
 
       try {
-        // Ask user to select the NAS folder (e.g. Z:\CSPM_WorkDrive)
+        // Ask user to select their Google Drive folder (e.g. G:\My Drive\CSPM_WorkDrive)
         const rootDirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
 
         startBtn.disabled = true;
@@ -7053,7 +7401,7 @@ function openNewAlbumModal() {
         let savedCount = 0;
 
         for (const alb of targetAlbums) {
-          // Create 4-level directory hierarchy on NAS: ชื่อลูกค้า / สังกัด / Product / วัน-เดือน-ปีพ.ศ.
+          // Create 4-level directory hierarchy in Google Drive: ชื่อลูกค้า / สังกัด / Product / วัน-เดือน-ปีพ.ศ.
           const clientDir = await rootDirHandle.getDirectoryHandle(sanitizeFolderName(alb.client), { create: true });
           const deptDir = await clientDir.getDirectoryHandle(sanitizeFolderName(alb.dept), { create: true });
           const prodDir = await deptDir.getDirectoryHandle(sanitizeFolderName(alb.product), { create: true });
@@ -7071,7 +7419,7 @@ function openNewAlbumModal() {
               `วันที่เข้าหน้างาน (พ.ศ.): ${alb.thaiDate}`,
               `รายละเอียดเพิ่มเติม: ${alb.note || '-'}`,
               `จำนวนรูปภาพทั้งหมด: ${alb.photos.length} รูป`,
-              `วันที่สำรองลง NAS: ${new Date().toLocaleString('th-TH')}`
+              `วันที่สำรองลง Google Drive: ${new Date().toLocaleString('th-TH')}`
             ].join('\r\n');
             await infoWritable.write(infoText);
             await infoWritable.close();
@@ -7083,7 +7431,7 @@ function openNewAlbumModal() {
             const safeCaption = sanitizeFolderName(photo.caption || `photo_${i + 1}`);
             const fileName = `${String(i + 1).padStart(2, '0')}_${safeCaption}.jpg`;
 
-            progLabel.textContent = `กำลังบันทึก: ${alb.client} (${alb.thaiDate}) — ${fileName}`;
+            progLabel.textContent = `กำลังบันทึกลง Google Drive: ${alb.client} (${alb.thaiDate}) — ${fileName}`;
             const blob = await fetchPhotoAsBlob(photo.dataUrl);
             const fileHandle = await dateDir.getFileHandle(fileName, { create: true });
             const writable = await fileHandle.createWritable();
@@ -7097,57 +7445,167 @@ function openNewAlbumModal() {
           }
         }
 
-        progLabel.textContent = `บันทึกลง NAS สำเร็จครบทั้ง ${savedCount} รูป!`;
-        targetAlbums.forEach(a => markAlbumDownloaded(a, 'บันทึกลง NAS', a.photos.length));
-        const nasAlbList = targetAlbums.map(a => `${a.client} (${a.thaiDate})`).join(', ');
-        recordActivityLog('export_nas', {
+        progLabel.textContent = `บันทึกลง Google Drive สำเร็จครบทั้ง ${savedCount} รูป!`;
+        targetAlbums.forEach(a => markAlbumDownloaded(a, 'บันทึกลง Google Drive', a.photos.length));
+        const gdriveAlbList = targetAlbums.map(a => `${a.client} (${a.thaiDate})`).join(', ');
+        recordActivityLog('export_gdrive', {
           albumTitle: targetAlbums.length === 1
             ? `${targetAlbums[0].client} • ${targetAlbums[0].dept} • ${targetAlbums[0].product} (${targetAlbums[0].thaiDate})`
-            : `บันทึกลง NAS รวม ${targetAlbums.length} อัลบั้ม`,
+            : `บันทึกลง Google Drive รวม ${targetAlbums.length} อัลบั้ม`,
           photoCount: savedCount,
-          detail: `บันทึกลง NAS บริษัท — ${targetAlbums.length} อัลบั้ม (${savedCount} รูป): ${nasAlbList}${shouldClearCloud ? ' (พร้อมเคลียร์ออกจาก Cloud)' : ''}`
+          detail: `บันทึกลง Google Drive (Desktop) — ${targetAlbums.length} อัลบั้ม (${savedCount} รูป): ${gdriveAlbList}`
         });
-        if (!shouldClearCloud) {
-          saveAlbums();
-        }
+        saveAlbums();
 
-        // Optionally remove archived albums from Cloud to free up space
+        showNasStatus(false, `บันทึกลงโฟลเดอร์ Google Drive "${rootDirHandle.name}" เรียบร้อยแล้ว (${targetAlbums.length} อัลบั้ม รวม ${savedCount} รูป)`);
         if (shouldClearCloud) {
-          const archivedIds = new Set(targetAlbums.map(a => a.id));
-          if (isCloudConnected && supabaseClient) {
-            for (const alb of targetAlbums) {
-              const paths = alb.photos.map(p => p.storagePath).filter(Boolean);
-              if (paths.length > 0) {
-                try {
-                  await supabaseClient.storage.from(PHOTO_BUCKET).remove(paths);
-                } catch (e) {}
-              }
-            }
-          }
-          albums = albums.filter(a => !archivedIds.has(a.id));
-          saveAlbums();
-          showNasStatus(false, `บันทึกลง NAS สำเร็จครบ ${savedCount} รูป และลบข้อมูลชุดนี้ออกจาก Cloud เพื่อคืนพื้นที่เรียบร้อยแล้ว!`);
-
-          setTimeout(() => {
-            closeNasExportModal();
-            if (activeAlbumId && archivedIds.has(activeAlbumId)) {
-              navigateToLevel('product');
-            } else {
-              showFolderDashboard();
-            }
-          }, 1400);
-        } else {
-          showNasStatus(false, `บันทึกลงโฟลเดอร์ NAS "${rootDirHandle.name}" เรียบร้อยแล้ว (${targetAlbums.length} อัลบั้ม รวม ${savedCount} รูป)`);
+          openGdriveClearCloudConfirmModal(targetAlbums, savedCount, '', rootDirHandle.name);
         }
       } catch (err) {
         if (err && err.name === 'AbortError') {
           return;
         }
-        console.error('NAS Direct Save Error:', err);
-        showNasStatus(true, `เกิดข้อผิดพลาดในการเขียนไฟล์ลง NAS: ${err.message || err}`);
+        console.error('Google Drive Desktop Save Error:', err);
+        showNasStatus(true, `เกิดข้อผิดพลาดในการเขียนไฟล์ลง Google Drive: ${err.message || err}`);
       } finally {
         startBtn.disabled = false;
         lucide.createIcons();
+      }
+    }
+
+    // ==================== CONFIRM CLEAR SUPABASE CLOUD AFTER GOOGLE DRIVE SAVE ====================
+    let pendingClearCloudState = null;
+
+    function openGdriveClearCloudConfirmModal(targetAlbums, savedCount, driveFolderUrl, desktopFolderName) {
+      pendingClearCloudState = {
+        targetAlbums: [...targetAlbums],
+        savedCount: savedCount || 0,
+        driveFolderUrl: driveFolderUrl || '',
+        desktopFolderName: desktopFolderName || ''
+      };
+
+      const modal = document.getElementById('gdrive-confirm-clear-modal');
+      const summaryEl = document.getElementById('gdrive-clear-summary');
+      const listEl = document.getElementById('gdrive-clear-album-list');
+      const linkWrap = document.getElementById('gdrive-clear-drive-link-wrap');
+      const linkEl = document.getElementById('gdrive-clear-drive-link');
+      const confirmBtn = document.getElementById('gdrive-clear-confirm-btn');
+
+      if (summaryEl) {
+        const destText = desktopFolderName
+          ? `โฟลเดอร์ Google Drive "${desktopFolderName}"`
+          : 'Google Drive';
+        summaryEl.textContent = `บันทึกลง ${destText} สำเร็จครบ ${targetAlbums.length} อัลบั้ม (รวม ${savedCount} รูปภาพ) แล้ว ต้องการลบข้อมูลชุดนี้ออกจาก Supabase Cloud เลยหรือไม่?`;
+      }
+
+      if (linkWrap && linkEl) {
+        if (driveFolderUrl) {
+          linkEl.href = driveFolderUrl;
+          linkWrap.classList.remove('hidden');
+        } else {
+          linkWrap.classList.add('hidden');
+        }
+      }
+
+      if (listEl) {
+        listEl.innerHTML = targetAlbums.map(a => `
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200/80 text-[11px]">
+            <div class="min-w-0">
+              <p class="font-semibold text-slate-800 truncate">${escapeHtml(a.client)} • ${escapeHtml(a.dept)}</p>
+              <p class="text-slate-500 truncate">${escapeHtml(a.product)} • วันที่ ${escapeHtml(a.thaiDate)}</p>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold shrink-0">${(a.photos || []).length} รูป</span>
+          </div>
+        `).join('');
+      }
+
+      if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.innerHTML = '<i data-lucide="trash-2" class="w-4 h-4"></i> ยืนยันลบออกจาก Supabase Cloud';
+      }
+
+      if (modal) modal.classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function cancelGdriveClearCloud() {
+      const state = pendingClearCloudState;
+      pendingClearCloudState = null;
+      const modal = document.getElementById('gdrive-confirm-clear-modal');
+      if (modal) modal.classList.add('hidden');
+      if (state) {
+        const linkHtml = state.driveFolderUrl
+          ? ` <a href="${state.driveFolderUrl}" target="_blank" rel="noopener" class="underline font-bold ml-1">เปิดดูใน Google Drive →</a>`
+          : '';
+        showNasStatus(false, `บันทึกลง Google Drive สำเร็จครบ ${state.savedCount} รูป (ยังเก็บข้อมูลไว้บน Supabase Cloud ตามที่เลือก)${linkHtml}`, true);
+      }
+    }
+
+    async function confirmGdriveClearCloud() {
+      const state = pendingClearCloudState;
+      if (!state || !state.targetAlbums || state.targetAlbums.length === 0) {
+        cancelGdriveClearCloud();
+        return;
+      }
+
+      const confirmBtn = document.getElementById('gdrive-clear-confirm-btn');
+      if (confirmBtn) {
+        confirmBtn.disabled = true;
+        confirmBtn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> กำลังลบออกจาก Cloud...';
+        lucide.createIcons();
+      }
+
+      try {
+        const { targetAlbums, savedCount, driveFolderUrl } = state;
+        const archivedIds = new Set(targetAlbums.map(a => a.id));
+
+        if (isCloudConnected && supabaseClient) {
+          for (const alb of targetAlbums) {
+            const paths = (alb.photos || []).map(p => p.storagePath).filter(Boolean);
+            if (paths.length > 0) {
+              try {
+                await supabaseClient.storage.from(PHOTO_BUCKET).remove(paths);
+              } catch (e) {}
+            }
+          }
+        }
+
+        const clearedList = targetAlbums.map(a => `${a.client} (${a.thaiDate})`).join(', ');
+        albums = albums.filter(a => !archivedIds.has(a.id));
+        recordActivityLog('delete_album', {
+          albumTitle: targetAlbums.length === 1
+            ? `${targetAlbums[0].client} • ${targetAlbums[0].dept} • ${targetAlbums[0].product} (${targetAlbums[0].thaiDate})`
+            : `เคลียร์ออกจาก Cloud รวม ${targetAlbums.length} อัลบั้ม`,
+          photoCount: savedCount,
+          detail: `ลบออกจาก Supabase Cloud หลังสำรองลง Google Drive — ${targetAlbums.length} อัลบั้ม (${savedCount} รูป): ${clearedList}`
+        });
+        saveAlbums();
+
+        pendingClearCloudState = null;
+        const modal = document.getElementById('gdrive-confirm-clear-modal');
+        if (modal) modal.classList.add('hidden');
+
+        const linkHtml = driveFolderUrl
+          ? ` <a href="${driveFolderUrl}" target="_blank" rel="noopener" class="underline font-bold ml-1">เปิดดูใน Google Drive →</a>`
+          : '';
+        showNasStatus(false, `บันทึกลง Google Drive สำเร็จครบ ${savedCount} รูป และลบข้อมูลชุดนี้ออกจาก Supabase Cloud เพื่อคืนพื้นที่เรียบร้อยแล้ว!${linkHtml}`, true);
+
+        setTimeout(() => {
+          closeNasExportModal();
+          if (activeAlbumId && archivedIds.has(activeAlbumId)) {
+            navigateToLevel('product');
+          } else {
+            showFolderDashboard();
+          }
+        }, 1600);
+      } catch (err) {
+        console.error('Clear Cloud Error:', err);
+        showNasStatus(true, `เกิดข้อผิดพลาดในการลบข้อมูลออกจาก Supabase Cloud: ${err.message || err}`);
+        if (confirmBtn) {
+          confirmBtn.disabled = false;
+          confirmBtn.innerHTML = '<i data-lucide="trash-2" class="w-4 h-4"></i> ยืนยันลบออกจาก Supabase Cloud';
+          lucide.createIcons();
+        }
       }
     }
 
@@ -8937,7 +9395,7 @@ function openNewAlbumModal() {
               </p>
               ${isDl
                 ? `<p class="text-[11px] text-blue-700 mt-0.5">ดาวน์โหลดล่าสุด: <strong>${escapeHtml(latest.username)}</strong> (${escapeHtml(latest.method)}) เมื่อ ${escapeHtml(latest.thaiTimestamp)}</p>`
-                : `<p class="text-[11px] text-amber-700 mt-0.5">ยังไม่มีการดาวน์โหลดอัลบั้มนี้ (ZIP / NAS)</p>`
+                : `<p class="text-[11px] text-amber-700 mt-0.5">ยังไม่มีการดาวน์โหลดอัลบั้มนี้ (ZIP / Google Drive)</p>`
               }
             </div>
             <div class="shrink-0">
@@ -8988,7 +9446,7 @@ function openNewAlbumModal() {
       const createCount = logs.filter(l => l.actionType === 'create_album').length;
       const addCount = logs.filter(l => l.actionType === 'add_photos').length;
       const delCount = logs.filter(l => ['delete_album', 'delete_folder', 'delete_photos'].includes(l.actionType)).length;
-      const dlCount = logs.filter(l => ['download_zip', 'download_photo', 'export_nas'].includes(l.actionType)).length;
+      const dlCount = logs.filter(l => ['download_zip', 'download_photo', 'export_gdrive', 'export_nas'].includes(l.actionType)).length;
 
       const createStatEl = document.getElementById('admin-stat-create');
       if (createStatEl) createStatEl.textContent = createCount;
@@ -9008,7 +9466,7 @@ function openNewAlbumModal() {
       const filtered = logs.filter(l => {
         if (actionFilter === 'add' && l.actionType !== 'add_photos') return false;
         if (actionFilter === 'delete' && !['delete_album', 'delete_folder', 'delete_photos'].includes(l.actionType)) return false;
-        if (actionFilter === 'download' && !['download_zip', 'download_photo', 'export_nas'].includes(l.actionType)) return false;
+        if (actionFilter === 'download' && !['download_zip', 'download_photo', 'export_gdrive', 'export_nas'].includes(l.actionType)) return false;
         if (actionFilter === 'album' && l.actionType !== 'create_album') return false;
         if (userSel.value !== 'ALL' && l.username !== userSel.value) return false;
         if (query) {
@@ -9037,7 +9495,8 @@ function openNewAlbumModal() {
         delete_photos: { label: 'ลบรูปภาพ', cls: 'bg-rose-50 text-rose-700 border-rose-200', icon: 'trash' },
         download_zip: { label: 'โหลด ZIP', cls: 'bg-blue-50 text-blue-700 border-blue-200', icon: 'archive' },
         download_photo: { label: 'โหลดรูปภาพ', cls: 'bg-sky-50 text-sky-700 border-sky-200', icon: 'download' },
-        export_nas: { label: 'บันทึกลง NAS', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200', icon: 'server' },
+        export_gdrive: { label: 'บันทึกลง Google Drive', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200', icon: 'cloud-upload' },
+        export_nas: { label: 'บันทึกลง NAS (เดิม)', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200', icon: 'server' },
         restore_snapshot: { label: 'Reset ย้อนเวลา', cls: 'bg-amber-50 text-amber-800 border-amber-300', icon: 'history' },
         empty_trash: { label: 'ล้างถังขยะถาวร', cls: 'bg-red-100 text-red-800 border-red-300', icon: 'flame' }
       };
@@ -9273,13 +9732,13 @@ function openNewAlbumModal() {
     window.addEventListener('DOMContentLoaded', () => { initSavedTheme(); setupIphoneFullScreenApp(); init(); });
   </script>
 
-  <!-- ==================== MODAL: UNIFIED EXPORT (NAS & ZIP WITH MONTH + ALBUM SELECTION) ==================== -->
+  <!-- ==================== MODAL: UNIFIED EXPORT (GOOGLE DRIVE & ZIP WITH MONTH + ALBUM SELECTION) ==================== -->
   <div id="nas-export-modal" class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden border border-slate-100">
       <div class="px-6 py-4 bg-[#1B212C] text-white flex items-center justify-between">
         <h3 class="font-semibold text-sm flex items-center gap-2">
           <i data-lucide="folder-down" class="w-5 h-5 text-[#EB2D2D]"></i>
-          <span id="nas-modal-title">ส่งออกรูปภาพ (บันทึกลง NAS / โหลด ZIP)</span>
+          <span id="nas-modal-title">ส่งออกรูปภาพ (บันทึกลง Google Drive / โหลด ZIP)</span>
         </h3>
         <button type="button" onclick="closeNasExportModal()" class="text-slate-400 hover:text-white cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
@@ -9287,16 +9746,63 @@ function openNewAlbumModal() {
       </div>
 
       <div class="p-6 space-y-4 max-h-[84vh] overflow-y-auto text-xs">
-        <!-- Mode Switcher: NAS vs ZIP -->
+        <!-- Mode Switcher: Google Drive vs ZIP -->
         <div class="flex items-center gap-2 p-1 bg-[#F5F7FA] rounded-xl border border-slate-200">
-          <button id="export-tab-nas" type="button" onclick="switchExportModalMode('nas')"
+          <button id="export-tab-nas" type="button" onclick="switchExportModalMode('gdrive')"
             class="flex-1 py-2 px-3 rounded-lg text-xs font-semibold bg-blue-600 text-white shadow-2xs transition cursor-pointer flex items-center justify-center gap-1.5">
-            <i data-lucide="server" class="w-3.5 h-3.5"></i> บันทึกลง NAS โดยตรง
+            <i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i> บันทึกลง Google Drive
           </button>
           <button id="export-tab-zip" type="button" onclick="switchExportModalMode('zip')"
             class="flex-1 py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center justify-center gap-1.5">
             <i data-lucide="archive" class="w-3.5 h-3.5"></i> ดาวน์โหลดเป็นไฟล์ ZIP
           </button>
+        </div>
+
+        <!-- Google Drive Save Method Switcher (Online API vs Desktop Drive Folder) -->
+        <div id="export-gdrive-method-box" class="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200/80 space-y-3">
+          <div class="flex items-center gap-1.5 p-1 bg-white rounded-xl border border-blue-200/70">
+            <button id="gdrive-method-api-btn" type="button" onclick="switchGdriveMethod('api')"
+              class="flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold bg-blue-600 text-white shadow-2xs transition cursor-pointer flex items-center justify-center gap-1">
+              <i data-lucide="globe" class="w-3.5 h-3.5"></i> Google Drive ออนไลน์ (ทุกอุปกรณ์)
+            </button>
+            <button id="gdrive-method-desktop-btn" type="button" onclick="switchGdriveMethod('desktop')"
+              class="flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer flex items-center justify-center gap-1">
+              <i data-lucide="hard-drive" class="w-3.5 h-3.5"></i> โฟลเดอร์ Google Drive บนเครื่อง (PC)
+            </button>
+          </div>
+
+          <!-- Method 1: Google Drive API Config -->
+          <div id="gdrive-api-config-box" class="space-y-2.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Google OAuth Client ID *</label>
+                <input id="gdrive-client-id-input" type="text" oninput="saveGdriveConfigFromInputs()"
+                  placeholder="xxxxx.apps.googleusercontent.com"
+                  class="w-full px-3 py-1.5 rounded-lg border border-blue-200 bg-white text-xs font-mono focus:border-blue-500 outline-none" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">ลิงก์หรือ Folder ID ปลายทาง (ไม่บังคับ)</label>
+                <input id="gdrive-folder-id-input" type="text" oninput="saveGdriveConfigFromInputs()"
+                  placeholder="วางลิงก์โฟลเดอร์ Google Drive หรือเว้นว่าง"
+                  class="w-full px-3 py-1.5 rounded-lg border border-blue-200 bg-white text-xs focus:border-blue-500 outline-none" />
+              </div>
+            </div>
+            <details class="text-[11px] text-slate-600 bg-white/80 rounded-lg px-3 py-2 border border-blue-100">
+              <summary class="cursor-pointer font-semibold text-blue-700 select-none">วิธีรับ Google OAuth Client ID (ตั้งค่าครั้งเดียว)</summary>
+              <ol class="list-decimal pl-4 mt-1.5 space-y-1 text-slate-600 leading-relaxed">
+                <li>ไปที่ <strong>Google Cloud Console</strong> → สร้างโปรเจกต์และเปิดใช้งาน <strong>Google Drive API</strong></li>
+                <li>ไปที่ <strong>APIs &amp; Services → Credentials → Create Credentials → OAuth client ID</strong> (เลือกประเภท <em>Web application</em>)</li>
+                <li>ใส่ URL ของเว็บนี้ใน <strong>Authorized JavaScript origins</strong> แล้วคัดลอก <strong>Client ID</strong> มาวางด้านบน</li>
+                <li>หากเว้นช่อง Folder ID ว่างไว้ ระบบจะสร้างโฟลเดอร์ <code>CSPM_WorkDrive</code> ใน My Drive ให้อัตโนมัติ</li>
+              </ol>
+            </details>
+          </div>
+
+          <!-- Method 2: Google Drive for Desktop Hint -->
+          <div id="gdrive-desktop-hint-box" class="hidden text-[11px] text-slate-700 bg-white/85 rounded-lg p-2.5 border border-blue-100 leading-relaxed">
+            <p class="font-semibold text-blue-800 mb-0.5">ไม่ต้องตั้งค่า API — ใช้ร่วมกับแอป Google Drive for Desktop บนเครื่อง PC</p>
+            <p class="text-slate-600">กดปุ่มด้านล่างแล้วเลือกโฟลเดอร์ในไดรฟ์ Google Drive ของคุณ (เช่น <code>G:\My Drive\CSPM_WorkDrive</code> หรือ <code>Shared drives</code>) ระบบจะสร้างโฟลเดอร์ 4 ระดับและซิงก์ขึ้น Google Drive ให้อัตโนมัติ</p>
+          </div>
         </div>
 
         <!-- Step 1: Filter by Month / Year & Customer -->
@@ -9328,13 +9834,13 @@ function openNewAlbumModal() {
           </div>
         </div>
 
-        <!-- Option to clean Cloud space after NAS save (Only shown in NAS mode) -->
+        <!-- Option to clean Cloud space after Google Drive save (Only shown in Google Drive mode) -->
         <div id="export-nas-options" class="p-3 rounded-xl bg-amber-50/80 border border-amber-200/80">
           <label class="inline-flex items-start gap-2.5 cursor-pointer select-none">
             <input id="nas-clear-cloud-checkbox" type="checkbox" class="w-4 h-4 mt-0.5 rounded accent-[#EB2D2D] cursor-pointer" />
             <div>
-              <span class="font-semibold text-slate-800 block">ลบอัลบั้มที่เลือกออกจาก Cloud หลังบันทึกลง NAS สำเร็จ</span>
-              <span class="text-[11px] text-slate-500">ช่วยคืนพื้นที่ฟรี 1 GB บน Supabase ให้ทีมใช้งานต่อได้ไม่จำกัด (ระบบจะลบเฉพาะเมื่อเขียนไฟล์ลง NAS ครบ 100% แล้วเท่านั้น)</span>
+              <span class="font-semibold text-slate-800 block">ลบอัลบั้มที่เลือกออกจาก Supabase Cloud หลังบันทึกลง Google Drive สำเร็จ</span>
+              <span class="text-[11px] text-slate-500">ช่วยคืนพื้นที่ฟรี 1 GB บน Supabase ให้ทีมใช้งานต่อได้ไม่จำกัด (ระบบจะถามยืนยันก่อนลบจริงเมื่อบันทึกลง Google Drive ครบ 100% แล้วเท่านั้น)</span>
             </div>
           </label>
         </div>
@@ -9353,13 +9859,64 @@ function openNewAlbumModal() {
         <div id="nas-status-msg" class="hidden p-3 rounded-xl text-xs font-medium"></div>
 
         <div class="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
-          <span id="export-platform-hint" class="text-[11px] text-slate-400">รองรับ Chrome / Edge บน PC ออฟฟิศ</span>
+          <span id="export-platform-hint" class="text-[11px] text-slate-400">อัปโหลดขึ้น Google Drive ออนไลน์ได้ทั้ง PC และมือถือ</span>
           <div class="flex gap-2">
             <button type="button" onclick="closeNasExportModal()" class="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer">ปิด</button>
             <button id="export-start-btn" type="button" onclick="executeExportAction()" class="px-5 py-2.5 rounded-xl font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer flex items-center gap-1.5">
-              <i data-lucide="folder-check" class="w-4 h-4"></i> เลือกโฟลเดอร์ NAS และบันทึก
+              <i data-lucide="cloud-upload" class="w-4 h-4"></i> อัปโหลดขึ้น Google Drive
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CONFIRM CLEAR SUPABASE CLOUD AFTER GOOGLE DRIVE SAVE ==================== -->
+  <div id="gdrive-confirm-clear-modal" class="hidden fixed inset-0 z-[60] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-100">
+      <div class="px-6 py-4 bg-[#1B212C] text-white flex items-center justify-between">
+        <h3 class="font-semibold text-sm flex items-center gap-2">
+          <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-400"></i>
+          <span>ยืนยันการลบข้อมูลออกจาก Supabase Cloud</span>
+        </h3>
+        <button type="button" onclick="cancelGdriveClearCloud()" class="text-slate-400 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4 text-xs">
+        <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1.5">
+          <p id="gdrive-clear-summary" class="font-semibold leading-relaxed"></p>
+          <div id="gdrive-clear-drive-link-wrap" class="hidden pt-0.5">
+            <a id="gdrive-clear-drive-link" href="#" target="_blank" rel="noopener"
+              class="inline-flex items-center gap-1 font-bold text-blue-700 hover:underline">
+              <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+              <span>เปิดตรวจสอบไฟล์ใน Google Drive ก่อนลบ</span>
+            </a>
+          </div>
+        </div>
+
+        <div>
+          <p class="font-semibold text-slate-700 mb-2">รายการอัลบั้มที่จะลบออกจาก Supabase Cloud:</p>
+          <div id="gdrive-clear-album-list" class="max-h-44 overflow-y-auto space-y-1.5 p-2 rounded-xl bg-[#F5F7FA] border border-slate-200/80"></div>
+        </div>
+
+        <div class="p-3 rounded-xl bg-red-50 border border-red-200 text-[#C8141B] flex items-start gap-2">
+          <i data-lucide="shield-alert" class="w-4 h-4 shrink-0 mt-0.5"></i>
+          <p class="leading-relaxed">
+            <strong>คำเตือน:</strong> เมื่อกดยืนยัน ระบบจะลบอัลบั้มและไฟล์รูปภาพชุดนี้ออกจาก Supabase Cloud เพื่อคืนพื้นที่ใช้งาน (ไม่สามารถกู้คืนจาก Cloud ได้ กรุณาตรวจสอบว่าไฟล์อยู่บน Google Drive ครบถ้วนแล้ว)
+          </p>
+        </div>
+
+        <div class="pt-2 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100">
+          <button type="button" onclick="cancelGdriveClearCloud()"
+            class="px-4 py-2.5 rounded-xl font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">
+            เก็บข้อมูลไว้บน Cloud ต่อ
+          </button>
+          <button id="gdrive-clear-confirm-btn" type="button" onclick="confirmGdriveClearCloud()"
+            class="px-5 py-2.5 rounded-xl font-semibold bg-[#EB2D2D] hover:bg-[#C8141B] text-white shadow-xs transition cursor-pointer flex items-center gap-1.5">
+            <i data-lucide="trash-2" class="w-4 h-4"></i> ยืนยันลบออกจาก Supabase Cloud
+          </button>
         </div>
       </div>
     </div>
@@ -9742,7 +10299,7 @@ function openNewAlbumModal() {
       <div class="mt-3 px-1 flex items-start gap-2.5 text-[11px] text-slate-500">
         <i data-lucide="cloud" class="w-4 h-4 text-[#EB2D2D] shrink-0 mt-0.5"></i>
         <p class="leading-relaxed">
-          ซิงก์ข้อมูลและรูปภาพร่วมกับทีมผ่าน Cloud — เมื่อเชื่อมต่อเน็ตออฟฟิศสามารถย้ายไฟล์ลง NAS ได้ทันที
+          ซิงก์ข้อมูลและรูปภาพร่วมกับทีมผ่าน Cloud — สามารถสำรองและบันทึกรูปภาพลง Google Drive ได้ทันที
         </p>
       </div>
 
@@ -10082,7 +10639,7 @@ function openNewAlbumModal() {
 
             <div class="p-3 rounded-xl bg-blue-50/80 border border-blue-200/80 flex items-center justify-between">
               <div>
-                <p class="text-[11px] text-blue-700 font-medium">โหลด ZIP / NAS</p>
+                <p class="text-[11px] text-blue-700 font-medium">โหลด ZIP / Google Drive</p>
                 <p id="admin-stat-dl" class="text-lg font-bold text-blue-900">0</p>
               </div>
               <i data-lucide="download" class="w-5 h-5 text-blue-600"></i>
@@ -10097,7 +10654,7 @@ function openNewAlbumModal() {
                 <option value="ALL">ทั้งหมดทุกกิจกรรม</option>
                 <option value="add">เพิ่มรูปภาพเข้าอัลบั้ม</option>
                 <option value="delete">ลบอัลบั้ม / โฟลเดอร์ / รูปภาพ</option>
-                <option value="download">ดาวน์โหลด ZIP / รูป / NAS</option>
+                <option value="download">ดาวน์โหลด ZIP / รูป / Google Drive</option>
                 <option value="album">สร้างอัลบั้มใหม่</option>
               </select>
             </div>

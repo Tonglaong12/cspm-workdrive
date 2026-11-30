@@ -70,6 +70,7 @@
       color: #000000;
       padding: 1px 4px;
       width: 100%;
+      min-width: 0;
     }
     .form-inline-input:focus {
       border-bottom-color: #EB2D2D;
@@ -89,6 +90,7 @@
       color: #000000;
       background: #FAFAFA;
       resize: vertical;
+      overflow-y: hidden;
     }
     .form-textarea:focus {
       border-color: #EB2D2D;
@@ -576,8 +578,51 @@
       const mirror = document.getElementById('mirror-' + id);
       if (ta && mirror) {
         mirror.textContent = ta.value || '';
+        autoGrowTextarea(ta);
       }
     }
+
+    // ==================== AUTO-FIT FONT & BOX SIZE ====================
+    function autoFitInput(el) {
+      if (!el) return;
+      if (!el.dataset.baseFontSize) {
+        const computed = parseFloat(window.getComputedStyle(el).fontSize) || 14;
+        el.dataset.baseFontSize = String(computed);
+      }
+      const baseSize = parseFloat(el.dataset.baseFontSize) || 14;
+      const minSize = 8;
+      let size = baseSize;
+      el.style.fontSize = size + 'px';
+
+      if (el.clientWidth <= 0) return;
+      while (el.scrollWidth > el.clientWidth + 1 && size > minSize) {
+        size = Math.max(minSize, size - 0.5);
+        el.style.fontSize = size + 'px';
+      }
+    }
+
+    function autoGrowTextarea(el) {
+      if (!el) return;
+      el.style.height = 'auto';
+      el.style.height = Math.max(el.scrollHeight, 68) + 'px';
+    }
+
+    function autoFitAllFields() {
+      document.querySelectorAll('.form-inline-input').forEach(autoFitInput);
+      document.querySelectorAll('.form-textarea').forEach(autoGrowTextarea);
+    }
+
+    document.addEventListener('input', (e) => {
+      if (e.target && e.target.classList) {
+        if (e.target.classList.contains('form-inline-input')) {
+          autoFitInput(e.target);
+        } else if (e.target.classList.contains('form-textarea')) {
+          autoGrowTextarea(e.target);
+        }
+      }
+    });
+    window.addEventListener('resize', () => requestAnimationFrame(autoFitAllFields));
+    window.addEventListener('beforeprint', autoFitAllFields);
 
     // ==================== LOAD FROM SUPABASE (APP 1 DATA) ====================
     async function loadWorkdriveAlbums(forceRefresh = false) {
@@ -777,6 +822,7 @@
       setVal('f-jobtype', info.acJobType || '');
       setVal('f-jobno', info.note || '');
       setVal('f-date', info.thaiDate || '');
+      autoFitAllFields();
       saveDraft();
     }
 
@@ -887,6 +933,7 @@
       }
       tbody.innerHTML = rowsHtml;
       lucide.createIcons();
+      requestAnimationFrame(autoFitAllFields);
     }
 
     function updateReportCaption(idx, val) {
@@ -922,6 +969,7 @@
     function exportPdf() {
       syncMirror('f-summary');
       syncMirror('f-recommend');
+      autoFitAllFields();
       window.print();
     }
 
@@ -1044,19 +1092,19 @@
 
         ws.getCell('E2').value = `หมายเลขเอกสาร : ${val('hdr-docno') || 'FM-FS-17'}`;
         ws.getCell('E2').font = baseFont;
-        ws.getCell('E2').alignment = { vertical: 'middle' };
+        ws.getCell('E2').alignment = { vertical: 'middle', shrinkToFit: true };
 
         ws.getCell('E3').value = `แก้ไขครั้งที่ : ${val('hdr-rev') || '00'}`;
         ws.getCell('E3').font = baseFont;
-        ws.getCell('E3').alignment = { vertical: 'middle' };
+        ws.getCell('E3').alignment = { vertical: 'middle', shrinkToFit: true };
 
         ws.getCell('F3').value = `หน้า : ${val('hdr-page') || '1/1'}`;
         ws.getCell('F3').font = baseFont;
-        ws.getCell('F3').alignment = { vertical: 'middle' };
+        ws.getCell('F3').alignment = { vertical: 'middle', shrinkToFit: true };
 
         ws.getCell('E4').value = `วันที่บังคับใช้ : ${val('hdr-effdate') || '01/02/67'}`;
         ws.getCell('E4').font = baseFont;
-        ws.getCell('E4').alignment = { vertical: 'middle' };
+        ws.getCell('E4').alignment = { vertical: 'middle', shrinkToFit: true };
 
         applyRangeBorder(1, 1, 4, 6);
 
@@ -1088,7 +1136,7 @@
               { font: baseFont, text: valueText || '' }
             ]
           };
-          cell.alignment = { vertical: 'middle', wrapText: true };
+          cell.alignment = { vertical: 'middle', shrinkToFit: true };
         };
 
         setRichLabelVal('A6', 'ชื่อลูกค้า : ', val('f-customer'), true);
@@ -1175,7 +1223,7 @@
               const capCell = ws.getCell(capRow, colStart);
               capCell.value = ph.caption || '';
               capCell.font = baseFont;
-              capCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+              capCell.alignment = { horizontal: 'center', vertical: 'middle', shrinkToFit: true };
 
               label.textContent = `กำลังฝังรูปที่ ${i + side + 1}/${reportPhotos.length}...`;
               const converted = await imageUrlToJpegBase64(ph.dataUrl, 900);
@@ -1272,6 +1320,7 @@
       syncMirror('f-summary');
       syncMirror('f-recommend');
       renderReportPhotos();
+      autoFitAllFields();
     }
 
     // ==================== AUTO-LOAD FROM WORKDRIVE URL PARAMS ====================
@@ -1344,6 +1393,7 @@
     syncMirror('f-recommend');
     renderReportPhotos();
     lucide.createIcons();
+    requestAnimationFrame(autoFitAllFields);
     handleIncomingWorkdriveParams();
   </script>
 </body>
