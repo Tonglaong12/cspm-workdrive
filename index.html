@@ -939,6 +939,12 @@
                 <span>แก้ไขชื่อ / วันที่ / หน้าปก</span>
               </button>
 
+              <button type="button" onclick="openFmFs17Report(activeAlbumId, false)"
+                class="px-3.5 py-2.5 bg-violet-600 hover:bg-violet-700 text-white text-sm font-medium rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer" title="สร้างรายงานสรุปผลการปฏิบัติงาน FM-FS-17 จากอัลบั้มนี้">
+                <i data-lucide="file-text" class="w-4 h-4"></i>
+                <span>สร้างรายงาน FM-FS-17</span>
+              </button>
+
               <button onclick="openExportModal('nas', activeAlbumId)"
                 class="px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer" title="เลือกเดือนและอัลบั้มเพื่อบันทึกลง NAS ของบริษัทโดยตรง">
                 <i data-lucide="server" class="w-4 h-4"></i>
@@ -986,6 +992,11 @@
               class="hidden px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition cursor-pointer">
               ยกเลิกการเลือก
             </button>
+            <button id="btn-report-selected-photos" type="button" onclick="openFmFs17Report(activeAlbumId, true)" disabled
+              class="px-3.5 py-1.5 rounded-xl bg-violet-50 text-violet-300 border border-violet-100 text-xs font-semibold flex items-center gap-1.5 transition cursor-not-allowed">
+              <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+              <span id="btn-report-selected-label">สร้างรายงาน</span>
+            </button>
             <button id="btn-move-selected-photos" type="button" onclick="openMovePhotosModal()" disabled
               class="px-3.5 py-1.5 rounded-xl bg-blue-50 text-blue-300 border border-blue-100 text-xs font-semibold flex items-center gap-1.5 transition cursor-not-allowed">
               <i data-lucide="folder-input" class="w-3.5 h-3.5"></i>
@@ -1017,6 +1028,9 @@
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="openFmFs17Report(null, false)" class="px-3 py-1.5 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-700 font-semibold border border-violet-200 transition cursor-pointer flex items-center gap-1.5" title="เปิดหน้าสร้างรายงานสรุปผลการปฏิบัติงาน FM-FS-17">
+            <i data-lucide="file-text" class="w-3.5 h-3.5"></i> สร้างรายงาน FM-FS-17
+          </button>
           <button type="button" onclick="openExportModal('nas', null)" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold border border-blue-200 transition cursor-pointer flex items-center gap-1.5" title="เลือกเดือนและอัลบั้มเพื่อบันทึกลง NAS">
             <i data-lucide="server" class="w-3.5 h-3.5"></i> บันทึกลง NAS
           </button>
@@ -6179,6 +6193,17 @@ function openNewAlbumModal() {
       lucide.createIcons();
     }
 
+    function openFmFs17Report(albumId = null, useSelectedOnly = false) {
+      const params = new URLSearchParams();
+      if (albumId) params.set('album_id', albumId);
+      if (useSelectedOnly && selectedPhotoIds && selectedPhotoIds.size > 0) {
+        params.set('photo_ids', Array.from(selectedPhotoIds).join(','));
+      }
+      const qs = params.toString();
+      const targetUrl = qs ? `report.html?${qs}` : 'report.html';
+      window.open(targetUrl, '_blank');
+    }
+
     function deleteCurrentAlbum() {
       if (!confirm('ยืนยันการลบอัลบั้มวันที่นี้และรูปภาพทั้งหมดภายใน?')) return;
       albums = albums.filter(a => a.id !== activeAlbumId);
@@ -6390,11 +6415,18 @@ function openNewAlbumModal() {
 
       const moveBtn = document.getElementById('btn-move-selected-photos');
       const moveLabel = document.getElementById('btn-move-selected-label');
+      const repBtn = document.getElementById('btn-report-selected-photos');
+      const repLabel = document.getElementById('btn-report-selected-label');
 
       if (count > 0) {
         countBadge.textContent = `เลือกแล้ว ${count} รูป`;
         countBadge.className = 'px-2.5 py-0.5 rounded-full bg-[#EB2D2D]/10 text-[#EB2D2D] text-xs font-bold';
         clearBtn.classList.remove('hidden');
+        if (repBtn) {
+          repBtn.disabled = false;
+          repBtn.className = 'px-3.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white shadow-xs text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer';
+        }
+        if (repLabel) repLabel.textContent = `สร้างรายงาน (${count})`;
         if (moveBtn) {
           moveBtn.disabled = false;
           moveBtn.className = 'px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer';
@@ -6407,6 +6439,11 @@ function openNewAlbumModal() {
         countBadge.textContent = `ทั้งหมด ${album.photos.length} รูป (คลิกช่องมุมซ้ายบนเพื่อเลือกลบหรือย้ายอัลบั้ม)`;
         countBadge.className = 'px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500 text-xs font-medium';
         clearBtn.classList.add('hidden');
+        if (repBtn) {
+          repBtn.disabled = true;
+          repBtn.className = 'px-3.5 py-1.5 rounded-xl bg-violet-50 text-violet-300 border border-violet-100 text-xs font-semibold flex items-center gap-1.5 transition cursor-not-allowed';
+        }
+        if (repLabel) repLabel.textContent = 'สร้างรายงาน';
         if (moveBtn) {
           moveBtn.disabled = true;
           moveBtn.className = 'px-3.5 py-1.5 rounded-xl bg-blue-50 text-blue-300 border border-blue-100 text-xs font-semibold flex items-center gap-1.5 transition cursor-not-allowed';
