@@ -137,6 +137,65 @@
       object-fit: contain;
       background: #ffffff;
     }
+    .photo-crop-hint {
+      position: absolute;
+      left: 8px;
+      bottom: 8px;
+      background: rgba(27, 33, 44, 0.78);
+      color: #ffffff;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      opacity: 0;
+      transition: opacity 0.16s ease;
+      pointer-events: none;
+    }
+    .photo-frame:hover .photo-crop-hint {
+      opacity: 1;
+    }
+
+    /* Interactive Crop Viewport */
+    #crop-viewport {
+      width: 100%;
+      max-width: 540px;
+      aspect-ratio: 320 / 215;
+      background: #0F172A;
+      border: 2px solid #EB2D2D;
+      border-radius: 10px;
+      position: relative;
+      overflow: hidden;
+      margin: 0 auto;
+      touch-action: none;
+      user-select: none;
+      cursor: grab;
+    }
+    #crop-viewport.dragging {
+      cursor: grabbing;
+    }
+    #crop-preview-img {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform-origin: center center;
+      max-width: none !important;
+      max-height: none !important;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+    .crop-grid-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(to right, rgba(255,255,255,0.28) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.28) 1px, transparent 1px);
+      background-size: 33.333% 33.333%;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2);
+    }
 
     /* Picker Item Selection */
     .picker-item {
@@ -524,6 +583,84 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: INTERACTIVE PHOTO CROP & PAN ==================== -->
+  <div id="crop-modal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 no-print">
+    <div class="bg-white rounded-2xl w-full max-w-2xl max-h-[92vh] shadow-2xl flex flex-col overflow-hidden border border-slate-200">
+      <div class="px-5 py-3.5 bg-[#1B212C] text-white flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-[#EB2D2D] flex items-center justify-center">
+            <i data-lucide="crop" class="w-4 h-4 text-white"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-sm">ครอปตัด / เลื่อนปรับตำแหน่งรูปภาพ</h3>
+            <p class="text-[11px] text-slate-300">ลากที่รูปเพื่อเลื่อนตำแหน่ง หรือเลื่อนแถบซูมเพื่อครอปตัดให้พอดีกรอบรายงาน</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeCropModal()" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 bg-slate-50/70">
+        <!-- Interactive Drag & Zoom Frame -->
+        <div id="crop-viewport">
+          <img id="crop-preview-img" src="" alt="crop preview" />
+          <div class="crop-grid-overlay"></div>
+          <div id="crop-loading-badge" class="hidden absolute inset-0 bg-slate-900/60 text-white text-xs font-medium flex items-center justify-center">
+            กำลังโหลดรูปภาพต้นฉบับ...
+          </div>
+        </div>
+
+        <!-- Zoom & Controls -->
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 space-y-3">
+          <div class="flex items-center gap-3">
+            <span class="text-xs font-semibold text-slate-700 w-14 shrink-0">ขยาย/ซูม</span>
+            <button type="button" onclick="nudgeCropZoom(-0.15)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm flex items-center justify-center cursor-pointer">-</button>
+            <input id="crop-zoom-slider" type="range" min="100" max="300" step="1" value="100" oninput="onCropZoomSlider(this.value)"
+              class="flex-1 accent-[#EB2D2D] cursor-pointer" />
+            <button type="button" onclick="nudgeCropZoom(0.15)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm flex items-center justify-center cursor-pointer">+</button>
+            <span id="crop-zoom-label" class="text-xs font-mono font-bold text-slate-800 w-12 text-right">100%</span>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" onclick="rotateCropImage(-90)"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium flex items-center gap-1 cursor-pointer">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> หมุนซ้าย
+              </button>
+              <button type="button" onclick="rotateCropImage(90)"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium flex items-center gap-1 cursor-pointer">
+                <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i> หมุนขวา
+              </button>
+              <button type="button" id="crop-mode-btn" onclick="toggleCropFitMode()"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium flex items-center gap-1 cursor-pointer">
+                <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i> <span id="crop-mode-label">โหมดเต็มกรอบ (ครอป)</span>
+              </button>
+            </div>
+            <button type="button" onclick="resetCropEditor()"
+              class="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-[#EB2D2D] font-semibold cursor-pointer">
+              รีเซ็ตตำแหน่ง
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 bg-white border-t border-slate-200 flex items-center justify-between gap-3">
+        <span class="text-[11px] text-slate-500">รูปต้นฉบับใน WorkDrive จะไม่ถูกแก้ไข</span>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closeCropModal()"
+            class="px-4 py-2 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-700 text-xs sm:text-sm font-medium cursor-pointer">
+            ยกเลิก
+          </button>
+          <button type="button" id="btn-apply-crop" onclick="applyCrop()"
+            class="px-5 py-2 rounded-xl btn-cspm text-xs sm:text-sm font-semibold shadow-xs cursor-pointer">
+            บันทึกการปรับรูป
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     // ==================== SUPABASE CONNECTION (SHARED WITH APP 1) ====================
     const SUPABASE_URL = 'https://ivomnnsbbwgmsngnahdz.supabase.co';
@@ -866,6 +1003,7 @@
       pickerSelected.forEach(item => {
         reportPhotos.push({
           uid: 'rp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          origDataUrl: item.dataUrl,
           dataUrl: item.dataUrl,
           caption: '',
           thaiDate: item.thaiDate || '',
@@ -883,12 +1021,18 @@
       if (!ph) {
         return `<td class="p-2 bg-white"></td>`;
       }
+      const fallbackStyle = (!ph.isCropped && ph.cssFallbackStyle) ? `style="${escapeHtml(ph.cssFallbackStyle)}"` : '';
       return `
         <td class="p-2.5">
           <div class="photo-cell-wrap">
-            <div class="photo-frame ${imageFitContain ? 'fit-contain' : ''}">
-              <img src="${escapeHtml(ph.dataUrl)}" alt="รูปที่ ${idx + 1}" />
-              <div class="absolute top-1.5 right-1.5 flex items-center gap-1 no-print">
+            <div class="photo-frame ${imageFitContain && !ph.isCropped ? 'fit-contain' : ''} cursor-pointer" onclick="openCropModal(${idx})" title="คลิกเพื่อครอปตัด / เลื่อนปรับตำแหน่งรูป">
+              <img src="${escapeHtml(ph.dataUrl)}" ${fallbackStyle} alt="รูปที่ ${idx + 1}" />
+              <div class="photo-crop-hint no-print">
+                <i data-lucide="crop" class="w-3 h-3"></i>
+                <span>คลิกครอป / เลื่อนรูป</span>
+              </div>
+              <div class="absolute top-1.5 right-1.5 flex items-center gap-1 no-print" onclick="event.stopPropagation()">
+                <button type="button" onclick="openCropModal(${idx})" class="w-6 h-6 rounded bg-amber-400 hover:bg-amber-500 text-slate-900 shadow flex items-center justify-center cursor-pointer" title="ครอปตัด / เลื่อนปรับรูป"><i data-lucide="crop" class="w-3.5 h-3.5"></i></button>
                 ${idx > 0 ? `<button type="button" onclick="moveReportPhoto(${idx}, -1)" class="w-6 h-6 rounded bg-white/95 hover:bg-slate-100 text-slate-700 shadow flex items-center justify-center cursor-pointer" title="ย้ายขึ้นก่อน"><i data-lucide="chevron-left" class="w-3.5 h-3.5"></i></button>` : ''}
                 ${idx < reportPhotos.length - 1 ? `<button type="button" onclick="moveReportPhoto(${idx}, 1)" class="w-6 h-6 rounded bg-white/95 hover:bg-slate-100 text-slate-700 shadow flex items-center justify-center cursor-pointer" title="ย้ายไปด้านหลัง"><i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></button>` : ''}
                 <button type="button" onclick="removeReportPhoto(${idx})" class="w-6 h-6 rounded bg-white/95 hover:bg-red-50 text-[#EB2D2D] shadow flex items-center justify-center cursor-pointer" title="ลบรูปนี้"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
@@ -965,6 +1109,262 @@
       renderReportPhotos();
       saveDraft();
     }
+
+    // ==================== INTERACTIVE PHOTO CROP & PAN ENGINE ====================
+    let cropTargetIdx = -1;
+    let cropImgObj = null; // HTMLImageElement loaded with crossOrigin
+    let cropState = { panX: 0, panY: 0, zoom: 1, rotate: 0, fitMode: 'cover' };
+    let cropDragging = false;
+    let cropDragStart = { x: 0, y: 0, panX: 0, panY: 0 };
+
+    function getCropMetrics() {
+      const vp = document.getElementById('crop-viewport');
+      const img = document.getElementById('crop-preview-img');
+      if (!vp || !img || !img.naturalWidth || !img.naturalHeight) return null;
+      const vpW = vp.clientWidth;
+      const vpH = vp.clientHeight;
+      const natW = img.naturalWidth;
+      const natH = img.naturalHeight;
+      const isRotated90 = Math.abs(cropState.rotate % 180) === 90;
+      const effW = isRotated90 ? natH : natW;
+      const effH = isRotated90 ? natW : natH;
+      const baseScale = cropState.fitMode === 'contain'
+        ? Math.min(vpW / effW, vpH / effH)
+        : Math.max(vpW / effW, vpH / effH);
+      const scale = baseScale * cropState.zoom;
+      const drawW = effW * scale;
+      const drawH = effH * scale;
+      const maxPanX = Math.max(0, (drawW - vpW) / 2);
+      const maxPanY = Math.max(0, (drawH - vpH) / 2);
+      return { vpW, vpH, natW, natH, effW, effH, baseScale, scale, drawW, drawH, maxPanX, maxPanY };
+    }
+
+    function clampCropPan() {
+      const m = getCropMetrics();
+      if (!m) return;
+      cropState.panX = Math.max(-m.maxPanX, Math.min(m.maxPanX, cropState.panX));
+      cropState.panY = Math.max(-m.maxPanY, Math.min(m.maxPanY, cropState.panY));
+    }
+
+    function updateCropPreviewTransform() {
+      const img = document.getElementById('crop-preview-img');
+      const m = getCropMetrics();
+      if (!img || !m) return;
+      clampCropPan();
+      img.style.width = m.natW + 'px';
+      img.style.height = m.natH + 'px';
+      img.style.transform = `translate(-50%, -50%) translate(${cropState.panX}px, ${cropState.panY}px) rotate(${cropState.rotate}deg) scale(${m.scale})`;
+
+      const slider = document.getElementById('crop-zoom-slider');
+      const label = document.getElementById('crop-zoom-label');
+      const pct = Math.round(cropState.zoom * 100);
+      if (slider) slider.value = pct;
+      if (label) label.textContent = pct + '%';
+
+      const modeLabel = document.getElementById('crop-mode-label');
+      if (modeLabel) {
+        modeLabel.textContent = cropState.fitMode === 'contain' ? 'โหมดภาพเต็ม (ไม่ตัดขอบ)' : 'โหมดเต็มกรอบ (ครอป)';
+      }
+    }
+
+    function openCropModal(idx) {
+      const ph = reportPhotos[idx];
+      if (!ph) return;
+      cropTargetIdx = idx;
+      const origUrl = ph.origDataUrl || ph.dataUrl;
+      ph.origDataUrl = origUrl;
+
+      const modal = document.getElementById('crop-modal');
+      const imgEl = document.getElementById('crop-preview-img');
+      const loadingEl = document.getElementById('crop-loading-badge');
+
+      modal.classList.remove('hidden');
+      if (loadingEl) loadingEl.classList.remove('hidden');
+      imgEl.style.opacity = '0';
+
+      const prev = ph.cropState || null;
+      cropState = {
+        panX: 0,
+        panY: 0,
+        zoom: prev && typeof prev.zoom === 'number' ? prev.zoom : 1,
+        rotate: prev && typeof prev.rotate === 'number' ? prev.rotate : 0,
+        fitMode: prev && prev.fitMode ? prev.fitMode : 'cover'
+      };
+
+      const loader = new Image();
+      loader.crossOrigin = 'anonymous';
+      loader.onload = () => {
+        cropImgObj = loader;
+        imgEl.src = origUrl;
+        imgEl.onload = () => {
+          const vp = document.getElementById('crop-viewport');
+          if (prev && typeof prev.panXRatio === 'number' && vp) {
+            cropState.panX = prev.panXRatio * vp.clientWidth;
+            cropState.panY = prev.panYRatio * vp.clientHeight;
+          }
+          if (loadingEl) loadingEl.classList.add('hidden');
+          imgEl.style.opacity = '1';
+          updateCropPreviewTransform();
+        };
+      };
+      loader.onerror = () => {
+        // Fallback without crossOrigin if server rejects CORS
+        cropImgObj = null;
+        imgEl.src = origUrl;
+        imgEl.onload = () => {
+          if (loadingEl) loadingEl.classList.add('hidden');
+          imgEl.style.opacity = '1';
+          updateCropPreviewTransform();
+        };
+      };
+      loader.src = origUrl;
+      lucide.createIcons();
+    }
+
+    function closeCropModal() {
+      document.getElementById('crop-modal').classList.add('hidden');
+      cropTargetIdx = -1;
+      cropDragging = false;
+    }
+
+    function onCropZoomSlider(val) {
+      cropState.zoom = Math.max(1, Math.min(3, Number(val) / 100));
+      updateCropPreviewTransform();
+    }
+
+    function nudgeCropZoom(delta) {
+      cropState.zoom = Math.max(1, Math.min(3, +(cropState.zoom + delta).toFixed(2)));
+      updateCropPreviewTransform();
+    }
+
+    function rotateCropImage(deg) {
+      cropState.rotate = (cropState.rotate + deg + 360) % 360;
+      cropState.panX = 0;
+      cropState.panY = 0;
+      updateCropPreviewTransform();
+    }
+
+    function toggleCropFitMode() {
+      cropState.fitMode = cropState.fitMode === 'cover' ? 'contain' : 'cover';
+      cropState.panX = 0;
+      cropState.panY = 0;
+      cropState.zoom = 1;
+      updateCropPreviewTransform();
+    }
+
+    function resetCropEditor() {
+      cropState = { panX: 0, panY: 0, zoom: 1, rotate: 0, fitMode: 'cover' };
+      updateCropPreviewTransform();
+    }
+
+    function applyCrop() {
+      if (cropTargetIdx < 0 || !reportPhotos[cropTargetIdx]) return;
+      const ph = reportPhotos[cropTargetIdx];
+      const m = getCropMetrics();
+      if (!m) return;
+
+      const panXRatio = m.vpW > 0 ? (cropState.panX / m.vpW) : 0;
+      const panYRatio = m.vpH > 0 ? (cropState.panY / m.vpH) : 0;
+
+      // Render exact cropped frame to high-res canvas (960x645 -> matches 320:215)
+      const outW = 960;
+      const outH = 645;
+      const ratioToOut = outW / m.vpW;
+      let exportedDataUrl = null;
+
+      try {
+        const sourceImg = cropImgObj || document.getElementById('crop-preview-img');
+        const canvas = document.createElement('canvas');
+        canvas.width = outW;
+        canvas.height = outH;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, outW, outH);
+
+        ctx.save();
+        ctx.translate(outW / 2 + cropState.panX * ratioToOut, outH / 2 + cropState.panY * ratioToOut);
+        ctx.rotate((cropState.rotate * Math.PI) / 180);
+        const drawScale = m.scale * ratioToOut;
+        ctx.scale(drawScale, drawScale);
+        ctx.drawImage(sourceImg, -m.natW / 2, -m.natH / 2, m.natW, m.natH);
+        ctx.restore();
+
+        exportedDataUrl = canvas.toDataURL('image/jpeg', 0.88);
+      } catch (err) {
+        console.warn('Canvas crop export failed (CORS fallback):', err);
+        exportedDataUrl = null;
+      }
+
+      ph.cropState = {
+        panXRatio,
+        panYRatio,
+        zoom: cropState.zoom,
+        rotate: cropState.rotate,
+        fitMode: cropState.fitMode
+      };
+
+      if (exportedDataUrl) {
+        ph.dataUrl = exportedDataUrl;
+        ph.isCropped = true;
+        delete ph.cssFallbackStyle;
+      } else {
+        // Fallback visual positioning if CORS blocked canvas readback
+        const posX = m.maxPanX > 0 ? Math.round(50 - (cropState.panX / m.maxPanX) * 50) : 50;
+        const posY = m.maxPanY > 0 ? Math.round(50 - (cropState.panY / m.maxPanY) * 50) : 50;
+        ph.isCropped = false;
+        ph.cssFallbackStyle = `object-position: ${posX}% ${posY}%; object-fit: ${cropState.fitMode};`;
+      }
+
+      renderReportPhotos();
+      saveDraft();
+      closeCropModal();
+    }
+
+    // Bind Mouse & Touch Drag + Wheel Zoom on #crop-viewport
+    (function bindCropViewportEvents() {
+      const vp = document.getElementById('crop-viewport');
+      if (!vp) return;
+
+      const startDrag = (clientX, clientY) => {
+        cropDragging = true;
+        vp.classList.add('dragging');
+        cropDragStart = { x: clientX, y: clientY, panX: cropState.panX, panY: cropState.panY };
+      };
+      const moveDrag = (clientX, clientY) => {
+        if (!cropDragging) return;
+        cropState.panX = cropDragStart.panX + (clientX - cropDragStart.x);
+        cropState.panY = cropDragStart.panY + (clientY - cropDragStart.y);
+        updateCropPreviewTransform();
+      };
+      const endDrag = () => {
+        if (!cropDragging) return;
+        cropDragging = false;
+        vp.classList.remove('dragging');
+      };
+
+      vp.addEventListener('mousedown', (e) => { e.preventDefault(); startDrag(e.clientX, e.clientY); });
+      window.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY));
+      window.addEventListener('mouseup', endDrag);
+
+      vp.addEventListener('touchstart', (e) => {
+        if (e.touches && e.touches.length === 1) {
+          startDrag(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+      vp.addEventListener('touchmove', (e) => {
+        if (cropDragging && e.touches && e.touches.length === 1) {
+          e.preventDefault();
+          moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: false });
+      vp.addEventListener('touchend', endDrag);
+
+      vp.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.1 : -0.1;
+        nudgeCropZoom(delta);
+      }, { passive: false });
+    })();
 
     function exportPdf() {
       syncMirror('f-summary');
@@ -1362,6 +1762,7 @@
         if (matched.length > 0) {
           reportPhotos = matched.map(ph => ({
             uid: 'rp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+            origDataUrl: ph.dataUrl,
             dataUrl: ph.dataUrl,
             caption: '',
             thaiDate: targetAlb.thaiDate || '',
