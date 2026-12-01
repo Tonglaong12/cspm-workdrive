@@ -994,11 +994,8 @@
           </div>
 
           <!-- Upload Settings Bar -->
-          <div class="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-            <label class="inline-flex items-center gap-2 cursor-pointer select-none">
-              <input id="watermark-toggle" type="checkbox" checked class="w-4 h-4 rounded accent-[#EB2D2D]" />
-              <span>ประทับชื่อลูกค้า สังกัด Product วัน/เดือน/ปีพ.ศ. และชื่อผู้ถ่ายลงบนภาพอัตโนมัติ</span>
-            </label>
+          <div class="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+            <span>บันทึกภาพถ่ายหน้างานแบบเต็มภาพ (ไม่ใส่แถบข้อความด้านล่างภาพ)</span>
             <span class="text-slate-400">ระบบย่อขนาดและบีบอัดอัตโนมัติ (~150–250 KB/รูป) เพื่อประหยัดพื้นที่องค์กร</span>
           </div>
         </div>
@@ -6281,7 +6278,7 @@ function openNewAlbumModal() {
       if (!files.length) return;
 
       const album = albums.find(a => a.id === activeAlbumId);
-      const addWatermark = document.getElementById('watermark-toggle').checked;
+      const addWatermark = false;
 
       pendingUploadItems = [];
       document.getElementById('upload-modal').classList.remove('hidden');
@@ -6324,21 +6321,7 @@ function openNewAlbumModal() {
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, width, height);
 
-            if (addWatermark) {
-              const barHeight = Math.max(40, Math.round(height * 0.06));
-              ctx.fillStyle = 'rgba(20, 25, 32, 0.80)';
-              ctx.fillRect(0, height - barHeight, width, barHeight);
-
-              ctx.fillStyle = '#EB2D2D';
-              ctx.fillRect(0, height - barHeight, 6, barHeight);
-
-              const fontSize = Math.max(12, Math.round(barHeight * 0.38));
-              ctx.font = `600 ${fontSize}px Prompt, sans-serif`;
-              ctx.fillStyle = '#ffffff';
-              const timeStr = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-              const stampText = `CSPM | ${album.client} | ${album.dept} | ${album.product} | ${album.thaiDate} (${timeStr}) | โดย: ${currentUser.name}`;
-              ctx.fillText(stampText, 16, height - Math.round(barHeight * 0.34));
-            }
+            // ปิดการประทับแถบข้อความด้านล่างภาพ (บันทึกภาพเต็มไม่ใส่ลายน้ำ)
 
             // แปลงเป็น WebP (ถ้าเบราว์เซอร์ไม่รองรับจะสลับกลับเป็น JPEG ให้อัตโนมัติ)
             let dataUrl = canvas.toDataURL('image/webp', 0.72);
