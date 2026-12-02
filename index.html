@@ -1196,6 +1196,10 @@
             </button>
           </div>
           <select id="album-dept" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-[#F8FAFC] focus:bg-white focus:border-[#EB2D2D] outline-none"></select>
+          <label class="inline-flex items-center gap-2 mt-2 cursor-pointer select-none">
+            <input id="album-skip-dept" type="checkbox" onchange="onAlbumSkipDeptToggle()" class="w-4 h-4 rounded accent-[#EB2D2D] cursor-pointer" />
+            <span class="text-xs font-medium text-slate-600">ไม่เลือกสังกัด (ข้ามขั้นตอนสังกัด เพราะมีสังกัดเดียว)</span>
+          </label>
           <div id="modal-add-dept-box" class="hidden mt-2 flex gap-2">
             <input id="modal-new-dept-input" type="text" placeholder="พิมพ์ชื่อสังกัดใหม่..."
               class="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:border-[#EB2D2D] outline-none" />
@@ -1215,6 +1219,10 @@
           <input id="album-product" type="text" list="product-suggestions" placeholder="พิมพ์หรือเลือก Product เช่น Clean Agent (IG-100 / Novec 1230)"
             class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-sm focus:border-[#EB2D2D] outline-none" />
           <datalist id="product-suggestions"></datalist>
+          <label class="inline-flex items-center gap-2 mt-2 cursor-pointer select-none">
+            <input id="album-skip-product" type="checkbox" onchange="onAlbumSkipProductToggle()" class="w-4 h-4 rounded accent-[#EB2D2D] cursor-pointer" />
+            <span class="text-xs font-medium text-slate-600">ไม่เลือก Product (ข้ามขั้นตอน Product เพราะมี Product เดียว)</span>
+          </label>
         </div>
 
         <!-- Facility Services (Non-SC): Division & Team -->
@@ -3909,9 +3917,34 @@ create policy "Public Access workdrive-photos" on storage.objects
         navPath = { client: null, dept: null, product: null, facCustomer: null };
       } else if (level === 'client') {
         const skipDiv = isDirectProductCustomerFacClient(navPath.client);
-        navPath = { client: navPath.client, dept: skipDiv ? '__DIRECT_FAC__' : null, product: null, facCustomer: null };
+        if (skipDiv) {
+          navPath = { client: navPath.client, dept: '__DIRECT_FAC__', product: null, facCustomer: null };
+        } else if (shouldAutoSkipDeptAtClient(navPath.client)) {
+          navPath = {
+            client: navPath.client,
+            dept: NO_DEPT_TOKEN,
+            product: shouldAutoSkipProductAtClientNoDept(navPath.client) ? NO_PRODUCT_TOKEN : null,
+            facCustomer: null
+          };
+        } else {
+          navPath = { client: navPath.client, dept: null, product: null, facCustomer: null };
+        }
       } else if (level === 'dept') {
-        navPath = { client: navPath.client, dept: navPath.dept, product: null, facCustomer: null };
+        if (isMajorCustomerClient(navPath.client) && shouldAutoSkipDeptAtMajorBranch(navPath.client, navPath.dept)) {
+          navPath = {
+            client: navPath.client,
+            dept: navPath.dept,
+            product: NO_DEPT_TOKEN,
+            facCustomer: shouldAutoSkipProductAtMajorBranchNoDept(navPath.client, navPath.dept) ? NO_PRODUCT_TOKEN : null
+          };
+        } else {
+          navPath = {
+            client: navPath.client,
+            dept: navPath.dept,
+            product: shouldAutoSkipProductAtDept(navPath.client, navPath.dept) ? NO_PRODUCT_TOKEN : null,
+            facCustomer: null
+          };
+        }
       } else if (level === 'product') {
         navPath = { client: navPath.client, dept: navPath.dept, product: navPath.product, facCustomer: null };
       } else if (level === 'facCustomer') {
@@ -3924,22 +3957,38 @@ create policy "Public Access workdrive-photos" on storage.objects
       const clientType = typeOfClient(clientName);
       if (clientType) setCurrentAlbumType(clientType);
       const skipDiv = isDirectProductCustomerFacClient(clientName);
-      navPath = { client: clientName, dept: skipDiv ? '__DIRECT_FAC__' : null, product: null, facCustomer: null };
+      if (skipDiv) {
+        navPath = { client: clientName, dept: '__DIRECT_FAC__', product: null, facCustomer: null };
+      } else if (shouldAutoSkipDeptAtClient(clientName)) {
+        navPath = {
+          client: clientName,
+          dept: NO_DEPT_TOKEN,
+          product: shouldAutoSkipProductAtClientNoDept(clientName) ? NO_PRODUCT_TOKEN : null,
+          facCustomer: null
+        };
+      } else {
+        navPath = { client: clientName, dept: null, product: null, facCustomer: null };
+      }
       activeAlbumId = null;
       showFolderDashboard();
     }
 
     function enterDept(deptName) {
       navPath.dept = deptName;
-      navPath.product = null;
-      navPath.facCustomer = null;
+      if (isMajorCustomerClient(navPath.client) && shouldAutoSkipDeptAtMajorBranch(navPath.client, deptName)) {
+        navPath.product = NO_DEPT_TOKEN;
+        navPath.facCustomer = shouldAutoSkipProductAtMajorBranchNoDept(navPath.client, deptName) ? NO_PRODUCT_TOKEN : null;
+      } else {
+        navPath.product = shouldAutoSkipProductAtDept(navPath.client, deptName) ? NO_PRODUCT_TOKEN : null;
+        navPath.facCustomer = null;
+      }
       activeAlbumId = null;
       showFolderDashboard();
     }
 
     function enterProduct(productName) {
       navPath.product = productName;
-      navPath.facCustomer = null;
+      navPath.facCustomer = shouldAutoSkipProductAtLevel3(navPath.client, navPath.dept, productName) ? NO_PRODUCT_TOKEN : null;
       activeAlbumId = null;
       showFolderDashboard();
     }
@@ -4363,25 +4412,31 @@ create policy "Public Access workdrive-photos" on storage.objects
         );
       }
 
-      if (navPath.dept && navPath.dept !== '__DIRECT_FAC__') {
+      const isDeptSkippedHere = navPath.dept === NO_DEPT_TOKEN;
+      const isProductSkippedHere = navPath.product === NO_PRODUCT_TOKEN || navPath.product === NO_DEPT_TOKEN;
+      const isFacCustSkippedHere = navPath.facCustomer === NO_PRODUCT_TOKEN;
+
+      if (navPath.dept && navPath.dept !== '__DIRECT_FAC__' && !isDeptSkippedHere) {
         parts.push(`<i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>`);
+        const isLastDept = !navPath.product || (navPath.product === NO_PRODUCT_TOKEN) || (navPath.product === NO_DEPT_TOKEN && (!navPath.facCustomer || isFacCustSkippedHere));
         parts.push(
-          `<button onclick="navigateToLevel('dept')" class="font-semibold ${!navPath.product ? 'text-slate-900' : 'text-[#EB2D2D] hover:underline'} cursor-pointer">
+          `<button onclick="navigateToLevel('dept')" class="font-semibold ${isLastDept ? 'text-slate-900' : 'text-[#EB2D2D] hover:underline'} cursor-pointer">
             ${escapeHtml(navPath.dept)}
           </button>`
         );
       }
 
-      if (navPath.product) {
+      if (navPath.product && !isProductSkippedHere) {
         parts.push(`<i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>`);
+        const isLastProd = !navPath.facCustomer || isFacCustSkippedHere;
         parts.push(
-          `<button onclick="navigateToLevel('product')" class="font-semibold ${!navPath.facCustomer ? 'text-slate-900' : 'text-[#EB2D2D] hover:underline'} cursor-pointer truncate max-w-[180px] sm:max-w-xs">
+          `<button onclick="navigateToLevel('product')" class="font-semibold ${isLastProd ? 'text-slate-900' : 'text-[#EB2D2D] hover:underline'} cursor-pointer truncate max-w-[180px] sm:max-w-xs">
             ${escapeHtml(navPath.product)}
           </button>`
         );
       }
 
-      if (navPath.facCustomer) {
+      if (navPath.facCustomer && !isFacCustSkippedHere) {
         parts.push(`<i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>`);
         parts.push(
           `<span class="font-semibold text-slate-900 truncate max-w-[200px] sm:max-w-sm">
@@ -4446,6 +4501,10 @@ create policy "Public Access workdrive-photos" on storage.objects
         } else if (isFacDivCtx) {
           levelHeading.textContent = `เลือก Product — ${navPath.dept}`;
           addLabel.textContent = 'เพิ่ม Product ใหม่';
+        } else if (navPath.dept === NO_DEPT_TOKEN) {
+          levelBadge.textContent = 'ขั้นตอนที่ 2 / 3';
+          levelHeading.textContent = `เลือก Product — ${navPath.client}`;
+          addLabel.textContent = 'เพิ่ม Product ใหม่';
         } else {
           levelHeading.textContent = `เลือก Product — สังกัด ${navPath.dept}`;
           addLabel.textContent = 'เพิ่ม Product ใหม่';
@@ -4457,7 +4516,12 @@ create policy "Public Access workdrive-photos" on storage.objects
         const isDirectFac = isDirectProductCustomerFacClient(navPath.client);
         levelBadge.textContent = isDirectFac ? 'ขั้นตอนที่ 3 / 4' : 'ขั้นตอนที่ 4 / 5';
         if (isMajorCust) {
-          levelHeading.textContent = `เลือก Product — สังกัด ${navPath.product} (${navPath.dept})`;
+          if (navPath.product === NO_DEPT_TOKEN) {
+            levelBadge.textContent = 'ขั้นตอนที่ 3 / 4';
+            levelHeading.textContent = `เลือก Product — ${navPath.dept} (${navPath.client})`;
+          } else {
+            levelHeading.textContent = `เลือก Product — สังกัด ${navPath.product} (${navPath.dept})`;
+          }
           addLabel.textContent = 'เพิ่ม Product ใหม่';
         } else if (isAcCtx) {
           levelHeading.textContent = `เลือก Product — ${navPath.product} (${navPath.dept})`;
@@ -4475,18 +4539,157 @@ create policy "Public Access workdrive-photos" on storage.objects
         const isMajorCust = isMajorCustomerClient(navPath.client);
         const isDirectFac = isDirectProductCustomerFacClient(navPath.client);
         const isFacDivCtx = isNonScFacilityClient(navPath.client) || isServiceCenterClientName(navPath.client) || isMajorCust;
-        levelBadge.textContent = isDirectFac ? 'ขั้นตอนที่ 4 / 4' : (isFacDivCtx ? 'ขั้นตอนที่ 5 / 5' : 'ขั้นตอนที่ 4 / 4');
-        levelHeading.textContent = isMajorCust
-          ? `เลือกวัน/เดือน/ปีพ.ศ. — ${navPath.facCustomer} (${navPath.dept})`
-          : (isFacDivCtx
-              ? `เลือกวัน/เดือน/ปีพ.ศ. — ${navPath.facCustomer} (${navPath.product})`
-              : `เลือกวัน/เดือน/ปีพ.ศ. — ${navPath.product}`);
+        if (navPath.dept === NO_DEPT_TOKEN && navPath.product === NO_PRODUCT_TOKEN) {
+          levelBadge.textContent = 'ขั้นตอนที่ 2 / 2';
+          levelHeading.textContent = `เลือกวัน/เดือน/ปีพ.ศ. — ${navPath.client}`;
+        } else if (navPath.product === NO_DEPT_TOKEN && navPath.facCustomer === NO_PRODUCT_TOKEN) {
+          levelBadge.textContent = 'ขั้นตอนที่ 3 / 3';
+          levelHeading.textContent = `เลือกวัน/เดือน/ปีพ.ศ. — ${navPath.dept} (${navPath.client})`;
+        } else if (navPath.product === NO_PRODUCT_TOKEN) {
+          levelBadge.textContent = 'ขั้นตอนที่ 3 / 3';
+          levelHeading.textContent = `เลือกวัน/เดือน/ปีพ.ศ. — สังกัด ${navPath.dept}`;
+        } else if (navPath.facCustomer === NO_PRODUCT_TOKEN) {
+          levelBadge.textContent = 'ขั้นตอนที่ 4 / 4';
+          levelHeading.textContent = `เลือกวัน/เดือน/ปีพ.ศ. — ${navPath.product} (${navPath.dept})`;
+        } else {
+          const skipOneDept = navPath.dept === NO_DEPT_TOKEN || navPath.product === NO_DEPT_TOKEN;
+          levelBadge.textContent = isDirectFac ? 'ขั้นตอนที่ 4 / 4' : (isFacDivCtx ? (skipOneDept ? 'ขั้นตอนที่ 4 / 4' : 'ขั้นตอนที่ 5 / 5') : (skipOneDept ? 'ขั้นตอนที่ 3 / 3' : 'ขั้นตอนที่ 4 / 4'));
+          levelHeading.textContent = isMajorCust
+            ? `เลือกวัน/เดือน/ปีพ.ศ. — ${navPath.facCustomer} (${navPath.dept})`
+            : (isFacDivCtx
+                ? `เลือกวัน/เดือน/ปีพ.ศ. — ${navPath.facCustomer} (${navPath.product})`
+                : `เลือกวัน/เดือน/ปีพ.ศ. — ${navPath.product}`);
+        }
         addLabel.textContent = 'เพิ่มวันที่เข้าหน้างาน';
       }
     }
 
 
     const DEFAULT_FAC_TEAMS = ['Tanee Teams', 'Kitsana Teams', 'Taywin Teams'];
+
+    const NO_PRODUCT_TOKEN = '__NO_PRODUCT__';
+    const NO_DEPT_TOKEN = '__NO_DEPT__';
+
+    function isNoProductAlbum(a) {
+      if (!a || a.isSystemLogContainer) return false;
+      return !!(a.skipProduct || !String(a.product || '').trim() || a.product === NO_PRODUCT_TOKEN);
+    }
+
+    function isNoDeptAlbum(a) {
+      if (!a || a.isSystemLogContainer) return false;
+      if (getAlbumType(a) !== 'customer') return false;
+      return !!(a.skipDept || !String(a.dept || '').trim() || a.dept === NO_DEPT_TOKEN);
+    }
+
+    function onAlbumSkipDeptToggle() {
+      const cb = document.getElementById('album-skip-dept');
+      const sel = document.getElementById('album-dept');
+      if (!sel) return;
+      const skip = !!(cb && cb.checked);
+      sel.disabled = skip;
+      sel.required = !skip;
+      if (skip) {
+        sel.classList.add('opacity-60', 'cursor-not-allowed');
+      } else {
+        sel.classList.remove('opacity-60', 'cursor-not-allowed');
+      }
+    }
+
+    function onEditAlbumSkipDeptToggle() {
+      const cb = document.getElementById('edit-album-skip-dept');
+      const sel = document.getElementById('edit-album-dept');
+      if (!sel) return;
+      const skip = !!(cb && cb.checked);
+      sel.disabled = skip;
+      sel.required = !skip;
+      if (skip) {
+        sel.classList.add('opacity-60', 'cursor-not-allowed');
+      } else {
+        sel.classList.remove('opacity-60', 'cursor-not-allowed');
+      }
+    }
+
+    function shouldAutoSkipDeptAtClient(clientName) {
+      if (!clientName) return false;
+      if (isMajorCustomerClient(clientName) || isNonScFacilityClient(clientName) || isServiceCenterClientName(clientName)) return false;
+      const matched = albums.filter(a => !a.isSystemLogContainer && a.client === clientName);
+      return matched.length > 0 && matched.every(isNoDeptAlbum);
+    }
+
+    function shouldAutoSkipProductAtClientNoDept(clientName) {
+      if (!clientName) return false;
+      const matched = albums.filter(a => !a.isSystemLogContainer && a.client === clientName && isNoDeptAlbum(a));
+      return matched.length > 0 && matched.every(isNoProductAlbum);
+    }
+
+    function shouldAutoSkipDeptAtMajorBranch(clientName, branchName) {
+      if (!clientName || !branchName || !isMajorCustomerClient(clientName)) return false;
+      const matched = albums.filter(a => !a.isSystemLogContainer && a.client === clientName && getCustomerBranchOfAlbum(a) === branchName);
+      return matched.length > 0 && matched.every(isNoDeptAlbum);
+    }
+
+    function shouldAutoSkipProductAtMajorBranchNoDept(clientName, branchName) {
+      if (!clientName || !branchName || !isMajorCustomerClient(clientName)) return false;
+      const matched = albums.filter(a => !a.isSystemLogContainer && a.client === clientName && getCustomerBranchOfAlbum(a) === branchName && isNoDeptAlbum(a));
+      return matched.length > 0 && matched.every(isNoProductAlbum);
+    }
+
+    function onAlbumSkipProductToggle() {
+      const cb = document.getElementById('album-skip-product');
+      const inp = document.getElementById('album-product');
+      if (!inp) return;
+      const skip = !!(cb && cb.checked);
+      inp.disabled = skip;
+      inp.required = !skip;
+      if (skip) {
+        inp.value = '';
+        inp.placeholder = 'ไม่ระบุ Product (ข้ามขั้นตอน Product)';
+        inp.classList.add('opacity-60', 'cursor-not-allowed');
+      } else {
+        inp.placeholder = 'พิมพ์หรือเลือก Product เช่น Clean Agent (IG-100 / Novec 1230)';
+        inp.classList.remove('opacity-60', 'cursor-not-allowed');
+      }
+    }
+
+    function onEditAlbumSkipProductToggle() {
+      const cb = document.getElementById('edit-album-skip-product');
+      const inp = document.getElementById('edit-album-product');
+      if (!inp) return;
+      const skip = !!(cb && cb.checked);
+      inp.disabled = skip;
+      inp.required = !skip;
+      if (skip) {
+        inp.value = '';
+        inp.placeholder = 'ไม่ระบุ Product (ข้ามขั้นตอน Product)';
+        inp.classList.add('opacity-60', 'cursor-not-allowed');
+      } else {
+        inp.placeholder = 'พิมพ์หรือเลือก Product';
+        inp.classList.remove('opacity-60', 'cursor-not-allowed');
+      }
+    }
+
+    function shouldAutoSkipProductAtDept(clientName, deptName) {
+      if (!clientName || !deptName) return false;
+      if (isMajorCustomerClient(clientName) || isNonScFacilityClient(clientName) || isServiceCenterClientName(clientName)) return false;
+      const matched = albums.filter(a => !a.isSystemLogContainer && a.client === clientName && (deptName === NO_DEPT_TOKEN ? isNoDeptAlbum(a) : (a.dept || 'ทั่วไป') === deptName));
+      return matched.length > 0 && matched.every(isNoProductAlbum);
+    }
+
+    function shouldAutoSkipProductAtLevel3(clientName, deptName, lvl3Name) {
+      if (!clientName || !deptName || !lvl3Name) return false;
+      const isMajor = isMajorCustomerClient(clientName);
+      const isAc = isAirConditioningClientName(clientName);
+      const isFs = isFireSecurityClientName(clientName);
+      if (!isMajor && !isAc && !isFs) return false;
+      const matched = albums.filter(a => {
+        if (!a || a.isSystemLogContainer || a.client !== clientName) return false;
+        if (isMajor) return getCustomerBranchOfAlbum(a) === deptName && (lvl3Name === NO_DEPT_TOKEN ? isNoDeptAlbum(a) : (a.dept || 'ทั่วไป') === lvl3Name);
+        if (isAc) return getFacCustomerOfAlbum(a) === deptName && getAcJobTypeOfAlbum(a) === lvl3Name;
+        if (isFs) return (getFacDivisionOfAlbum(a) === deptName || a.dept === deptName) && getFacCustomerOfAlbum(a) === lvl3Name;
+        return false;
+      });
+      return matched.length > 0 && matched.every(isNoProductAlbum);
+    }
 
     // Major Customer (ลูกค้ารายใหญ่): Customer (HQ) -> หน่วยงาน/สาขา -> สังกัด -> Product -> วันที่
     function isMajorCustomerAlbum(a) {
@@ -4712,7 +4915,7 @@ create policy "Public Access workdrive-photos" on storage.objects
         if (custInp) custInp.required = false;
       } else {
         if (deptFieldWrap) deptFieldWrap.classList.remove('hidden');
-        if (deptSel) deptSel.required = true;
+        onAlbumSkipDeptToggle();
         if (prodWrap) prodWrap.classList.remove('hidden');
         if (prodInp) prodInp.required = true;
         if (divWrap) divWrap.classList.add('hidden');
@@ -5080,7 +5283,7 @@ create policy "Public Access workdrive-photos" on storage.objects
                 </span>
                 <div class="absolute top-3 right-3 flex items-center gap-1">
                   <span class="px-2.5 py-1 rounded-full bg-white/95 text-slate-700 text-[11px] font-medium shadow-2xs">
-                    ${item.isMajor ? item.branches.size + ' สาขา' : (isDirectProductCustomerFacClient(item.name) ? item.products.size + ' Product' : item.depts.size + ' สังกัด')}
+                    ${item.isMajor ? item.branches.size + ' สาขา' : (isDirectProductCustomerFacClient(item.name) ? item.products.size + ' Product' : (item.dateAlbums.every(isNoDeptAlbum) ? (item.dateAlbums.every(isNoProductAlbum) ? item.dateAlbums.length + ' วัน' : item.products.size + ' Product') : item.depts.size + ' สังกัด'))}
                   </span>
                   ${isAdminUser() ? `<button type="button" onclick="event.stopPropagation(); openAdminMoveModal('client', '${safeJsName}')"
                     class="p-1.5 rounded-full bg-white/95 hover:bg-blue-50 text-blue-600 hover:text-blue-700 shadow-2xs transition cursor-pointer" title="ย้ายอัลบั้มทั้งหมดในโฟลเดอร์นี้ (Admin)">
@@ -5100,7 +5303,7 @@ create policy "Public Access workdrive-photos" on storage.objects
                 <div>
                   <h3 class="font-bold text-base text-slate-900 group-hover:text-[#EB2D2D] transition line-clamp-1">${escapeHtml(item.name)}</h3>
                   <p class="text-xs text-slate-500 mt-1 line-clamp-1">
-                    ${item.isMajor ? 'หน่วยงาน/สาขา: ' + Array.from(item.branches).join(', ') : (isDirectProductCustomerFacClient(item.name) ? 'Product: ' + Array.from(item.products).join(', ') : 'สังกัด: ' + Array.from(item.depts).join(', '))}
+                    ${item.isMajor ? 'หน่วยงาน/สาขา: ' + Array.from(item.branches).join(', ') : (isDirectProductCustomerFacClient(item.name) ? 'Product: ' + Array.from(item.products).join(', ') : (item.dateAlbums.every(isNoDeptAlbum) ? (item.dateAlbums.every(isNoProductAlbum) ? 'วันที่บันทึก: ' + item.dateAlbums.map(d => d.thaiDate).filter(Boolean).join(', ') : 'Product: ' + Array.from(item.products).filter(Boolean).join(', ')) : 'สังกัด: ' + Array.from(item.depts).filter(Boolean).join(', ')))}
                   </p>
                 </div>
                 <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
@@ -5108,7 +5311,7 @@ create policy "Public Access workdrive-photos" on storage.objects
                     <i data-lucide="images" class="w-3.5 h-3.5 text-[#EB2D2D]"></i>
                     ${item.photoCount} รูป (${item.dateAlbums.length} วัน)
                   </span>
-                  <span class="text-[#EB2D2D] font-medium flex items-center gap-0.5">${item.isMajor ? 'เปิดดูสาขา' : (isDirectProductCustomerFacClient(item.name) ? 'เปิดดู Product' : 'เปิดดูสังกัด')} <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></span>
+                  <span class="text-[#EB2D2D] font-medium flex items-center gap-0.5">${item.isMajor ? 'เปิดดูสาขา' : (isDirectProductCustomerFacClient(item.name) ? 'เปิดดู Product' : (item.dateAlbums.every(isNoDeptAlbum) ? (item.dateAlbums.every(isNoProductAlbum) ? 'เลือกวันที่' : 'เปิดดู Product') : 'เปิดดูสังกัด'))} <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></span>
                 </div>
               </div>
             </div>
@@ -5239,7 +5442,7 @@ create policy "Public Access workdrive-photos" on storage.objects
                 </p>
                 <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
                   <span class="font-medium text-slate-600">${item.products.size} ${childGroupLabel} • ${item.photoCount} รูป</span>
-                  <span class="text-[#EB2D2D] font-medium flex items-center gap-0.5">เลือก ${childGroupLabel} <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></span>
+                  <span class="text-[#EB2D2D] font-medium flex items-center gap-0.5">${isMajorCust && item.dateAlbums.every(isNoDeptAlbum) ? (item.dateAlbums.every(isNoProductAlbum) ? 'เลือกวันที่' : 'เลือก Product') : ((!isMajorCust && !isScCtx && !isAcCtx && !isFacDivCtx && item.dateAlbums.every(isNoProductAlbum)) ? 'เลือกวันที่' : ('เลือก ' + childGroupLabel))} <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></span>
                 </div>
               </div>
             </div>
@@ -5302,7 +5505,7 @@ create policy "Public Access workdrive-photos" on storage.objects
                     ? (getFacCustomerOfAlbum(a) === navPath.dept)
                     : (isFacTeamCtx
                         ? (getFacDivisionOfAlbum(a) === navPath.dept || a.dept === navPath.dept)
-                        : (a.dept === navPath.dept)))))
+                        : (navPath.dept === NO_DEPT_TOKEN ? isNoDeptAlbum(a) : a.dept === navPath.dept)))))
         );
         const prodMap = new Map();
         deptAlbums.forEach(a => {
@@ -5389,7 +5592,7 @@ create policy "Public Access workdrive-photos" on storage.objects
                       class="px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[#EB2D2D] font-medium flex items-center gap-1 cursor-pointer transition">
                       <i data-lucide="trash-2" class="w-3 h-3"></i> ลบ ${escapeHtml(grpLabel)}
                     </button>
-                    <span class="text-[#EB2D2D] font-medium flex items-center gap-0.5">${(isAcCtx || isFireSecCtx || isMajorCust) ? 'เลือก Product' : ((isNonScFacilityClient(navPath.client) || isServiceCenterClientName(navPath.client)) ? 'เลือก Customer' : 'เลือกวันที่')} <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></span>
+                    <span class="text-[#EB2D2D] font-medium flex items-center gap-0.5">${(isAcCtx || isFireSecCtx || isMajorCust) ? (item.dateAlbums.every(isNoProductAlbum) ? 'เลือกวันที่' : 'เลือก Product') : ((isNonScFacilityClient(navPath.client) || isServiceCenterClientName(navPath.client)) ? 'เลือก Customer' : 'เลือกวันที่')} <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></span>
                   </div>
                 </div>
               </div>
@@ -5445,7 +5648,7 @@ create policy "Public Access workdrive-photos" on storage.objects
           !a.isSystemLogContainer &&
           a.client === navPath.client &&
           (isMajorCustCtx
-            ? (getCustomerBranchOfAlbum(a) === navPath.dept && (a.dept || 'ทั่วไป') === navPath.product)
+            ? (getCustomerBranchOfAlbum(a) === navPath.dept && (navPath.product === NO_DEPT_TOKEN ? isNoDeptAlbum(a) : (a.dept || 'ทั่วไป') === navPath.product))
             : (isAcCtx
                 ? (getFacCustomerOfAlbum(a) === navPath.dept && getAcJobTypeOfAlbum(a) === navPath.product)
                 : (isFireSecCtx
@@ -5545,18 +5748,18 @@ create policy "Public Access workdrive-photos" on storage.objects
         a.thaiDate &&
         a.client === navPath.client &&
         (isMajorCustCtx
-          ? (getCustomerBranchOfAlbum(a) === navPath.dept && (a.dept || 'ทั่วไป') === navPath.product && (!navPath.facCustomer || (a.product || 'ไม่ระบุ Product') === navPath.facCustomer))
+          ? (getCustomerBranchOfAlbum(a) === navPath.dept && (navPath.product === NO_DEPT_TOKEN ? isNoDeptAlbum(a) : (a.dept || 'ทั่วไป') === navPath.product) && (!navPath.facCustomer || (navPath.facCustomer === NO_PRODUCT_TOKEN ? isNoProductAlbum(a) : (a.product || 'ไม่ระบุ Product') === navPath.facCustomer)))
           : (isAcCtx
-              ? (getFacCustomerOfAlbum(a) === navPath.dept && getAcJobTypeOfAlbum(a) === navPath.product && (!navPath.facCustomer || (a.product || 'ไม่ระบุ Product') === navPath.facCustomer))
+              ? (getFacCustomerOfAlbum(a) === navPath.dept && getAcJobTypeOfAlbum(a) === navPath.product && (!navPath.facCustomer || (navPath.facCustomer === NO_PRODUCT_TOKEN ? isNoProductAlbum(a) : (a.product || 'ไม่ระบุ Product') === navPath.facCustomer)))
               : (isFireSecCtx
-              ? ((getFacDivisionOfAlbum(a) === navPath.dept || a.dept === navPath.dept) && getFacCustomerOfAlbum(a) === navPath.product && (!navPath.facCustomer || (a.product || getFacTeamOfAlbum(a) || 'ไม่ระบุ Product') === navPath.facCustomer))
+              ? ((getFacDivisionOfAlbum(a) === navPath.dept || a.dept === navPath.dept) && getFacCustomerOfAlbum(a) === navPath.product && (!navPath.facCustomer || (navPath.facCustomer === NO_PRODUCT_TOKEN ? isNoProductAlbum(a) : (a.product || getFacTeamOfAlbum(a) || 'ไม่ระบุ Product') === navPath.facCustomer)))
               : (isDirectFacCtx
                   ? ((a.product || 'ไม่ระบุ Product') === navPath.product && (!navPath.facCustomer || getFacCustomerOfAlbum(a) === navPath.facCustomer))
                   : (isServiceCenterClientName(navPath.client)
                       ? ((getScCenterOfAlbum(a) === navPath.dept || a.dept === navPath.dept) && (a.product || 'ไม่ระบุ Product') === navPath.product && (!navPath.facCustomer || getScCustomerOfAlbum(a) === navPath.facCustomer))
                       : (isFacDateCtx
                           ? (getFacDivisionOfAlbum(a) === navPath.dept && getFacTeamOfAlbum(a) === navPath.product && (!navPath.facCustomer || getFacCustomerOfAlbum(a) === navPath.facCustomer))
-                          : (a.dept === navPath.dept && a.product === navPath.product)))))))
+                          : ((navPath.dept === NO_DEPT_TOKEN ? isNoDeptAlbum(a) : a.dept === navPath.dept) && (navPath.product === NO_PRODUCT_TOKEN ? isNoProductAlbum(a) : a.product === navPath.product))))))))
       );
 
       if (query) {
@@ -5596,9 +5799,9 @@ create policy "Public Access workdrive-photos" on storage.objects
                   ${escapeHtml(album.thaiDate)}
                 </span>
                 <div class="absolute top-3 right-3 flex items-center gap-1">
-                  <span class="px-2.5 py-1 rounded-full bg-[#1B212C]/90 text-white text-[11px] font-medium border border-white/10">
+                  ${isNoDeptAlbum(album) ? '' : `<span class="px-2.5 py-1 rounded-full bg-[#1B212C]/90 text-white text-[11px] font-medium border border-white/10">
                     ${escapeHtml(album.dept)}
-                  </span>
+                  </span>`}
                   ${isAdminUser() ? `<button type="button" onclick="event.stopPropagation(); openAdminMoveModal('album', '${album.id}')"
                     class="p-1.5 rounded-full bg-white/95 hover:bg-blue-50 text-blue-600 hover:text-blue-700 shadow-2xs transition cursor-pointer" title="ย้ายอัลบั้มนี้ไปยังหมวด/สังกัดอื่น (Admin)">
                     <i data-lucide="folder-input" class="w-3.5 h-3.5"></i>
@@ -5987,7 +6190,7 @@ create policy "Public Access workdrive-photos" on storage.objects
       const scSiteWrap = document.getElementById('album-sc-site-wrap');
 
       if (prodWrap) prodWrap.classList.remove('hidden');
-      if (prodInp) prodInp.required = true;
+      onAlbumSkipProductToggle();
 
       const majorCustWrap = document.getElementById('album-cust-major-wrap');
       if (albumType !== 'facility') {
@@ -6117,17 +6320,25 @@ function openNewAlbumModal() {
       const majorCb = document.getElementById('album-is-major-cust');
       const branchInp = document.getElementById('album-cust-branch');
       if (majorCb) majorCb.checked = !!isMajorHere;
+      const skipDeptCb = document.getElementById('album-skip-dept');
+      const isSkipDeptHere = navPath.dept === NO_DEPT_TOKEN || navPath.product === NO_DEPT_TOKEN;
+      if (skipDeptCb) skipDeptCb.checked = !!isSkipDeptHere;
+      const skipProdCb = document.getElementById('album-skip-product');
+      const isSkipHere = navPath.product === NO_PRODUCT_TOKEN || navPath.facCustomer === NO_PRODUCT_TOKEN;
+      if (skipProdCb) skipProdCb.checked = !!isSkipHere;
       if (isMajorHere) {
-        if (branchInp) branchInp.value = (navPath.dept && navPath.dept !== '__DIRECT_FAC__') ? navPath.dept : '';
-        if (navPath.product) deptSel.value = navPath.product;
-        prodInp.value = navPath.facCustomer || '';
+        if (branchInp) branchInp.value = (navPath.dept && navPath.dept !== '__DIRECT_FAC__' && navPath.dept !== NO_DEPT_TOKEN) ? navPath.dept : '';
+        if (navPath.product && navPath.product !== NO_PRODUCT_TOKEN && navPath.product !== NO_DEPT_TOKEN) deptSel.value = navPath.product;
+        prodInp.value = (navPath.facCustomer && navPath.facCustomer !== NO_PRODUCT_TOKEN) ? navPath.facCustomer : '';
       } else {
         if (branchInp) branchInp.value = '';
-        if (navPath.dept && navPath.dept !== '__DIRECT_FAC__') {
+        if (navPath.dept && navPath.dept !== '__DIRECT_FAC__' && navPath.dept !== NO_DEPT_TOKEN) {
           deptSel.value = navPath.dept;
         }
-        prodInp.value = navPath.product || '';
+        prodInp.value = (navPath.product && navPath.product !== NO_PRODUCT_TOKEN && navPath.product !== NO_DEPT_TOKEN) ? navPath.product : '';
       }
+      onAlbumSkipDeptToggle();
+      onAlbumSkipProductToggle();
 
       const today = getTodayIsoAndThai();
       datePicker.value = today.iso;
@@ -6208,14 +6419,16 @@ function openNewAlbumModal() {
         const scRegionVal = (document.getElementById('album-album-sc-center') ? document.getElementById('album-album-sc-center').value : '').trim();
         const custFieldVal = (document.getElementById('album-fac-customer') ? document.getElementById('album-fac-customer').value : '').trim();
         const rawClientInp = (document.getElementById('album-client') ? document.getElementById('album-client').value : '').trim();
-        const prodFieldVal = (document.getElementById('album-product') ? document.getElementById('album-product').value : '').trim();
+        const skipDept = albumType === 'customer' && !!(document.getElementById('album-skip-dept') && document.getElementById('album-skip-dept').checked);
+        const skipProduct = !!(document.getElementById('album-skip-product') && document.getElementById('album-skip-product').checked);
+        const prodFieldVal = skipProduct ? '' : (document.getElementById('album-product') ? document.getElementById('album-product').value : '').trim();
         const rawThaiDate = (document.getElementById('album-thai-date') ? document.getElementById('album-thai-date').value : '').trim();
         const thaiDate = rawThaiDate || getTodayIsoAndThai().thai;
         const note = (document.getElementById('album-note') ? document.getElementById('album-note').value : '').trim();
 
         let client = rawClientInp;
-        let dept = (document.getElementById('album-dept') ? document.getElementById('album-dept').value : '') || 'ทั่วไป';
-        let product = prodFieldVal || 'ทั่วไป';
+        let dept = skipDept ? '' : ((document.getElementById('album-dept') ? document.getElementById('album-dept').value : '') || 'ทั่วไป');
+        let product = skipProduct ? '' : (prodFieldVal || 'ทั่วไป');
         let isSc = false;
         let scCenter = '';
         let scSite = '';
@@ -6229,32 +6442,32 @@ function openNewAlbumModal() {
           if (branch === 'Fire & Security Service') {
             client = rawClientInp || 'Fire & Security Service';
             dept = fsTeamVal || 'Tanee Teams';
-            product = prodFieldVal || 'Fire & Security';
+            product = skipProduct ? '' : (prodFieldVal || 'Fire & Security');
             facCustomer = custFieldVal || 'ลูกค้าทั่วไป';
           } else if (branch === 'Service Center') {
             client = rawClientInp || 'Service Center';
             isSc = true;
             scCenter = scRegionVal || 'กรุงเทพ';
             dept = scCenter;
-            product = prodFieldVal || 'Service Center';
+            product = skipProduct ? '' : (prodFieldVal || 'Service Center');
             facCustomer = custFieldVal || 'ลูกค้าทั่วไป';
             scSite = facCustomer;
           } else if (branch === 'Air Conditioning Services') {
             client = rawClientInp || 'Air Conditioning Services';
             dept = 'Air Conditioning Services';
             acJobType = (document.getElementById('album-ac-jobtype') ? document.getElementById('album-ac-jobtype').value : 'PM') || 'PM';
-            product = prodFieldVal || 'Air Conditioning';
+            product = skipProduct ? '' : (prodFieldVal || 'Air Conditioning');
             facCustomer = custFieldVal || 'ลูกค้าทั่วไป';
           } else {
             client = rawClientInp || branch;
             dept = branch;
-            product = prodFieldVal || branch;
+            product = skipProduct ? '' : (prodFieldVal || branch);
             facCustomer = custFieldVal || 'ลูกค้าทั่วไป';
           }
         } else {
           client = rawClientInp || 'ลูกค้าทั่วไป';
-          dept = (document.getElementById('album-dept') ? document.getElementById('album-dept').value : '') || 'Customer';
-          product = prodFieldVal || 'ทั่วไป';
+          dept = skipDept ? '' : ((document.getElementById('album-dept') ? document.getElementById('album-dept').value : '') || 'Customer');
+          product = skipProduct ? '' : (prodFieldVal || 'ทั่วไป');
         }
         const isMajorCust = albumType === 'customer' && !!(document.getElementById('album-is-major-cust') && document.getElementById('album-is-major-cust').checked);
         const customerBranch = isMajorCust
@@ -6284,13 +6497,13 @@ function openNewAlbumModal() {
         }
 
         if (isAirConditioningClientName(client)) {
-          navPath = { client, dept: facCustomer || 'ลูกค้าทั่วไป', product: acJobType || 'PM', facCustomer: product };
+          navPath = { client, dept: facCustomer || 'ลูกค้าทั่วไป', product: acJobType || 'PM', facCustomer: skipProduct ? NO_PRODUCT_TOKEN : product };
         } else if (isFireSecurityClientName(client)) {
-          navPath = { client, dept, product: facCustomer || 'ลูกค้าทั่วไป', facCustomer: product };
+          navPath = { client, dept, product: facCustomer || 'ลูกค้าทั่วไป', facCustomer: skipProduct ? NO_PRODUCT_TOKEN : product };
         } else if (isMajorCust || isMajorCustomerClient(client)) {
-          navPath = { client, dept: customerBranch || 'สำนักงานใหญ่', product: dept, facCustomer: product };
+          navPath = { client, dept: customerBranch || 'สำนักงานใหญ่', product: skipDept ? NO_DEPT_TOKEN : dept, facCustomer: skipProduct ? NO_PRODUCT_TOKEN : product };
         } else {
-          navPath = { client, dept: isDirectProductCustomerFacClient(client) ? '__DIRECT_FAC__' : dept, product, facCustomer: facCustomer || null };
+          navPath = { client, dept: isDirectProductCustomerFacClient(client) ? '__DIRECT_FAC__' : (skipDept ? NO_DEPT_TOKEN : dept), product: skipProduct ? NO_PRODUCT_TOKEN : product, facCustomer: facCustomer || null };
         }
 
         const existing = albums.find(a =>
@@ -6326,7 +6539,9 @@ function openNewAlbumModal() {
           type: resolvedAlbumType,
           client,
           dept,
+          skipDept: skipDept,
           product,
+          skipProduct: skipProduct,
           facDivision: isFacDivTeam ? facDivision : '',
           facTeam: isFacDivTeam ? facTeam : '',
           facCustomer: facCustomer,
@@ -6376,6 +6591,8 @@ function openNewAlbumModal() {
       const album = albums.find(a => a.id === id);
       if (!album) return;
 
+      const isNoDeptAlb = isNoDeptAlbum(album);
+      const isNoProdAlb = isNoProductAlbum(album);
       const isMajorAlb = isMajorCustomerClient(album.client);
       const isAcAlb = isAirConditioningClientName(album.client);
       const isFireSecAlb = isFireSecurityClientName(album.client);
@@ -6384,28 +6601,28 @@ function openNewAlbumModal() {
         navPath = {
           client: album.client,
           dept: getCustomerBranchOfAlbum(album),
-          product: album.dept || 'ทั่วไป',
-          facCustomer: album.product || 'ไม่ระบุ Product'
+          product: isNoDeptAlb ? NO_DEPT_TOKEN : (album.dept || 'ทั่วไป'),
+          facCustomer: isNoProdAlb ? NO_PRODUCT_TOKEN : (album.product || 'ไม่ระบุ Product')
         };
       } else if (isAcAlb) {
         navPath = {
           client: album.client,
           dept: getFacCustomerOfAlbum(album),
           product: getAcJobTypeOfAlbum(album),
-          facCustomer: album.product || 'ไม่ระบุ Product'
+          facCustomer: isNoProdAlb ? NO_PRODUCT_TOKEN : (album.product || 'ไม่ระบุ Product')
         };
       } else if (isFireSecAlb) {
         navPath = {
           client: album.client,
           dept: getFacDivisionOfAlbum(album),
           product: getFacCustomerOfAlbum(album),
-          facCustomer: album.product || getFacTeamOfAlbum(album) || 'ไม่ระบุ Product'
+          facCustomer: isNoProdAlb ? NO_PRODUCT_TOKEN : (album.product || getFacTeamOfAlbum(album) || 'ไม่ระบุ Product')
         };
       } else {
         navPath = {
           client: album.client,
-          dept: isDirectFacAlb ? '__DIRECT_FAC__' : album.dept,
-          product: album.product,
+          dept: isDirectFacAlb ? '__DIRECT_FAC__' : (isNoDeptAlb ? NO_DEPT_TOKEN : album.dept),
+          product: isNoProdAlb ? NO_PRODUCT_TOKEN : album.product,
           facCustomer: isNonScFacilityAlbum(album) ? getFacCustomerOfAlbum(album) : null
         };
       }
@@ -6425,17 +6642,19 @@ function openNewAlbumModal() {
         <button onclick="navigateToLevel('client')" class="font-semibold text-[#EB2D2D] hover:underline cursor-pointer truncate max-w-[160px]">
           ${escapeHtml(album.client)}
         </button>
-        ${isDirectFacAlb ? '' : `
+        ${(isDirectFacAlb || (!isMajorAlb && !isAcAlb && !isFireSecAlb && !isNonScFacilityAlbum(album) && isNoDeptAlb)) ? '' : `
           <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>
           <button onclick="navigateToLevel('dept')" class="font-semibold text-[#EB2D2D] hover:underline cursor-pointer">
             ${escapeHtml(dispDiv)}
           </button>
         `}
-        <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>
-        <button onclick="navigateToLevel('product')" class="font-semibold text-[#EB2D2D] hover:underline cursor-pointer truncate max-w-[180px]">
-          ${escapeHtml(dispTeamOrProd)}
-        </button>
-        ${(isNonScFacilityAlbum(album) || isMajorAlb) ? `
+        ${((!isMajorAlb && !isAcAlb && !isFireSecAlb && !isNonScFacilityAlbum(album) && isNoProdAlb) || (isMajorAlb && isNoDeptAlb)) ? '' : `
+          <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>
+          <button onclick="navigateToLevel('product')" class="font-semibold text-[#EB2D2D] hover:underline cursor-pointer truncate max-w-[180px]">
+            ${escapeHtml(dispTeamOrProd)}
+          </button>
+        `}
+        ${((isNonScFacilityAlbum(album) || isMajorAlb) && !((isMajorAlb || isAcAlb || isFireSecAlb) && isNoProdAlb)) ? `
           <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>
           <button onclick="navigateToLevel('facCustomer')" class="font-semibold text-[#EB2D2D] hover:underline cursor-pointer truncate max-w-[160px]">
             ${escapeHtml(dispLvl4)}
@@ -6447,8 +6666,18 @@ function openNewAlbumModal() {
 
       document.getElementById('detail-date-badge').innerHTML = `<i data-lucide="calendar" class="w-3.5 h-3.5"></i><span>${escapeHtml(album.thaiDate)}</span>`;
       document.getElementById('detail-title').textContent = album.client;
-      document.getElementById('detail-dept-badge').textContent = dispDiv;
-      document.getElementById('detail-product-badge').textContent = dispTeamOrProd;
+      const detailDeptEl = document.getElementById('detail-dept-badge');
+      if (detailDeptEl) {
+        const hideDeptBadge = !isMajorAlb && !isAcAlb && !isFireSecAlb && !isNonScFacilityAlbum(album) && isNoDeptAlb;
+        detailDeptEl.classList.toggle('hidden', hideDeptBadge);
+        detailDeptEl.textContent = dispDiv;
+      }
+      const detailProdEl = document.getElementById('detail-product-badge');
+      if (detailProdEl) {
+        const hideProdBadge = (!isMajorAlb && !isAcAlb && !isFireSecAlb && !isNonScFacilityAlbum(album) && isNoProdAlb) || (isMajorAlb && isNoDeptAlb);
+        detailProdEl.classList.toggle('hidden', hideProdBadge);
+        detailProdEl.textContent = dispTeamOrProd;
+      }
       const adminDlBadge = isAdminUser()
         ? ((album.downloadHistory && album.downloadHistory.length > 0)
             ? ` • <button type="button" onclick="openAdminLogsModal('status')" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-semibold text-[11px] cursor-pointer hover:bg-blue-100">ดาวน์โหลดแล้ว ${album.downloadHistory.length} ครั้ง (ล่าสุด: ${escapeHtml(album.downloadHistory[0].username)} เมื่อ ${escapeHtml(album.downloadHistory[0].thaiTimestamp)})</button>`
@@ -7872,7 +8101,7 @@ function openNewAlbumModal() {
         if (!a || a.isSystemLogContainer || a.client !== navPath.client) return false;
         if (isMajor) {
           return getCustomerBranchOfAlbum(a) === navPath.dept &&
-            (a.dept || 'ทั่วไป') === navPath.product &&
+            (navPath.product === NO_DEPT_TOKEN ? isNoDeptAlbum(a) : (a.dept || 'ทั่วไป') === navPath.product) &&
             (a.product || 'ไม่ระบุ Product') === custName;
         }
         if (isAc) {
@@ -7933,7 +8162,7 @@ function openNewAlbumModal() {
           return (getFacDivisionOfAlbum(a) === navPath.dept || a.dept === navPath.dept) &&
             (getFacTeamOfAlbum(a) === targetId || a.product === targetId);
         }
-        return a.dept === navPath.dept && a.product === targetId;
+        return (navPath.dept === NO_DEPT_TOKEN ? isNoDeptAlbum(a) : a.dept === navPath.dept) && a.product === targetId;
       });
     }
 
@@ -8418,8 +8647,14 @@ function openNewAlbumModal() {
 
       document.getElementById('edit-album-id').value = album.id;
       document.getElementById('edit-album-client').value = album.client;
-      deptSel.value = album.dept;
-      document.getElementById('edit-album-product').value = album.product;
+      const editSkipDeptCb = document.getElementById('edit-album-skip-dept');
+      if (editSkipDeptCb) editSkipDeptCb.checked = isNoDeptAlbum(album);
+      if (!isNoDeptAlbum(album) && album.dept) deptSel.value = album.dept;
+      onEditAlbumSkipDeptToggle();
+      const editSkipCb = document.getElementById('edit-album-skip-product');
+      if (editSkipCb) editSkipCb.checked = isNoProductAlbum(album);
+      document.getElementById('edit-album-product').value = isNoProductAlbum(album) ? '' : (album.product || '');
+      onEditAlbumSkipProductToggle();
       const isFacEdit = isNonScFacilityAlbum(album);
       refreshFacTeamAndDivisionDatalists(album.client);
       const editDivInp = document.getElementById('edit-album-fac-division');
@@ -8476,17 +8711,21 @@ function openNewAlbumModal() {
       const nextFacDiv = isFacEditSub ? (document.getElementById('edit-album-fac-division').value || '').trim() : '';
       const nextFacTeam = isFacEditSub ? (document.getElementById('edit-album-fac-team').value || '').trim() : '';
       const nextFacCust = isFacEditSub ? (document.getElementById('edit-album-fac-customer').value || '').trim() : '';
-      const nextDept = isFacEditSub ? nextFacDiv : document.getElementById('edit-album-dept').value;
-      const nextProduct = isFacEditSub ? nextFacTeam : document.getElementById('edit-album-product').value.trim();
+      const editSkipDept = !isFacEditSub && !!(document.getElementById('edit-album-skip-dept') && document.getElementById('edit-album-skip-dept').checked);
+      const nextDept = isFacEditSub ? nextFacDiv : (editSkipDept ? '' : document.getElementById('edit-album-dept').value);
+      const editSkipProd = !!(document.getElementById('edit-album-skip-product') && document.getElementById('edit-album-skip-product').checked);
+      const nextProduct = isFacEditSub ? nextFacTeam : (editSkipProd ? '' : document.getElementById('edit-album-product').value.trim());
       const nextThaiDate = document.getElementById('edit-album-thai-date').value.trim();
       const nextNote = document.getElementById('edit-album-note').value.trim();
 
-      if (!nextClient || !nextDept || !nextProduct || !nextThaiDate) return;
+      if (!nextClient || (!editSkipDept && !nextDept) || (!editSkipProd && !nextProduct) || !nextThaiDate) return;
 
-      const prodList = getProducts();
-      if (!prodList.some(p => p.toLowerCase() === nextProduct.toLowerCase())) {
-        prodList.unshift(nextProduct);
-        saveProducts(prodList);
+      if (nextProduct) {
+        const prodList = getProducts();
+        if (!prodList.some(p => p.toLowerCase() === nextProduct.toLowerCase())) {
+          prodList.unshift(nextProduct);
+          saveProducts(prodList);
+        }
       }
 
       let finalCover = pendingEditAlbumCover || '';
@@ -8500,7 +8739,9 @@ function openNewAlbumModal() {
 
       album.client = nextClient;
       album.dept = nextDept;
+      album.skipDept = editSkipDept;
       album.product = nextProduct;
+      album.skipProduct = editSkipProd;
       album.facDivision = isFacEditSub ? nextFacDiv : '';
       album.facTeam = isFacEditSub ? nextFacTeam : '';
       album.facCustomer = isFacEditSub ? nextFacCust : '';
@@ -10414,7 +10655,11 @@ function openNewAlbumModal() {
 
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">2. สังกัด *</label>
-          <select id="edit-album-dept" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-[#F8FAFC] focus:bg-white focus:border-[#EB2D2D] outline-none"></select>
+          <select id="edit-album-dept" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-[#F8FAFC] focus:bg-white focus:border-[#EB2D2D] outline-none"></select>
+          <label class="inline-flex items-center gap-2 mt-2 cursor-pointer select-none">
+            <input id="edit-album-skip-dept" type="checkbox" onchange="onEditAlbumSkipDeptToggle()" class="w-4 h-4 rounded accent-[#EB2D2D] cursor-pointer" />
+            <span class="text-xs font-medium text-slate-600">ไม่เลือกสังกัด (ข้ามขั้นตอนสังกัด)</span>
+          </label>
         </div>
 
         <div id="edit-product-field-wrap">
@@ -10424,8 +10669,12 @@ function openNewAlbumModal() {
               <i data-lucide="trash-2" class="w-3 h-3"></i> จัดการ / ลบชื่อ Product
             </button>
           </div>
-          <input id="edit-album-product" type="text" list="product-suggestions" required
+          <input id="edit-album-product" type="text" list="product-suggestions"
             class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-sm focus:border-[#EB2D2D] outline-none" />
+          <label class="inline-flex items-center gap-2 mt-2 cursor-pointer select-none">
+            <input id="edit-album-skip-product" type="checkbox" onchange="onEditAlbumSkipProductToggle()" class="w-4 h-4 rounded accent-[#EB2D2D] cursor-pointer" />
+            <span class="text-xs font-medium text-slate-600">ไม่เลือก Product (ข้ามขั้นตอน Product)</span>
+          </label>
         </div>
 
         <div id="edit-fac-div-wrap" class="hidden">
