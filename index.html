@@ -1429,7 +1429,8 @@
     let isSyncingCloud = false;
     let presenceTimer = null;
     let cloudPollTimer = null;
-
+let realtimeChannel = null;
+    let lastSyncedUpdatedAt = null;
     let currentUser = null;
     let albums = [];
     let viewMode = 'grid';
@@ -1622,6 +1623,40 @@ create policy "Public Access workdrive-photos" on storage.objects
       closeCloudConfigModal();
     }
 
+function setupRealtimeWorkdrive() {
+      if (!supabaseClient) return;
+      if (realtimeChannel) {
+        supabaseClient.removeChannel(realtimeChannel);
+        realtimeChannel = null;
+      }
+      realtimeChannel = supabaseClient
+        .channel('workdrive-state-realtime')
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'workdrive_state',
+            filter: `id=eq.${TEAM_ROW_ID}`
+          },
+          (payload) => {
+            const incomingUpdatedAt = payload && payload.new ? payload.new.updated_at : null;
+            // ถ้าเป็นข้อมูลที่เราเพิ่งกดเซฟเอง ไม่ต้องดึงซ้ำ
+            if (incomingUpdatedAt && incomingUpdatedAt === lastSyncedUpdatedAt) return;
+            if (
+              navigator.onLine &&
+              !isSyncingCloud &&
+              currentUser &&
+              !activePhotoId &&
+              document.getElementById('upload-modal').classList.contains('hidden')
+            ) {
+              syncFromCloud(false, false);
+            }
+          }
+        )
+        .subscribe();
+    }
+
     function initSupabaseClient() {
       const cfg = getActiveCloudConfig();
       if (!cfg || !window.supabase) {
@@ -1641,19 +1676,11 @@ create policy "Public Access workdrive-photos" on storage.objects
           `ซิงก์อัลบั้ม รูปภาพ สังกัด และสถานะออนไลน์ผ่าน ${cfg.url}`,
           'bg-emerald-500'
         );
-        if (cloudPollTimer) clearInterval(cloudPollTimer);
-        cloudPollTimer = setInterval(() => {
-          if (
-            document.visibilityState === 'visible' &&
-            navigator.onLine &&
-            !isSyncingCloud &&
-            currentUser &&
-            !activePhotoId &&
-            document.getElementById('upload-modal').classList.contains('hidden')
-          ) {
-            syncFromCloud(false, false);
-          }
-        }, 25000);
+        if (cloudPollTimer) {
+          clearInterval(cloudPollTimer);
+          cloudPollTimer = null;
+        }
+        setupRealtimeWorkdrive();
         return true;
       } catch (e) {
         isCloudConnected = false;
@@ -2147,17 +2174,19 @@ create policy "Public Access workdrive-photos" on storage.objects
         const pushKb = Math.round(JSON.stringify(state.albums).length / 1024);
         setSyncStage(`กำลังส่งข้อมูลขึ้นทีม (${pushKb >= 1024 ? (pushKb / 1024).toFixed(1) + ' MB' : pushKb + ' KB'})`);
       } catch (e) { setSyncStage('กำลังส่งข้อมูลขึ้นทีม'); }
+      const pushTimestamp = new Date().toISOString();
       const { error } = await withTimeout(
         supabaseClient.from('workdrive_state').upsert({
           id: TEAM_ROW_ID,
           albums: state.albums,
           depts: state.depts,
           accounts: state.accounts,
-          updated_at: new Date().toISOString()
+          updated_at: pushTimestamp
         }, { onConflict: 'id' }),
         90000, 'push'
       );
       if (error) throw error;
+      lastSyncedUpdatedAt = pushTimestamp;
       syncBase = deepCopy(state);
       idbSet('base', syncBase).catch(() => {});
       try { localStorage.setItem(LASTSYNC_KEY, String(Date.now())); } catch (e) {}
@@ -2190,6 +2219,7 @@ create policy "Public Access workdrive-photos" on storage.objects
         30000, 'pull'
       );
       if (error) throw error;
+if (data && data.updated_at) lastSyncedUpdatedAt = data.updated_at;
       if (data && Date.now() - lastStatsAt > 20000) {
         lastStatsAt = Date.now();
         try { lastSyncStats = { kb: Math.round(JSON.stringify(data.albums || []).length / 1024), ms: Date.now() - pullStartMs }; } catch (e) {}
@@ -2286,15 +2316,33 @@ create policy "Public Access workdrive-photos" on storage.objects
       return runCloudSync({ showAlert: showAlertWhenDone, pushLocalIfEmpty });
     }
 
+    async function checkSyncIfChanged() {
+      if (!isCloudConnected || !supabaseClient || !navigator.onLine || isSyncingCloud) return;
+      if (pendingSync) {
+        runCloudSync({});
+        return;
+      }
+      try {
+        const { data } = await supabaseClient
+          .from('workdrive_state')
+          .select('updated_at')
+          .eq('id', TEAM_ROW_ID)
+          .maybeSingle();
+        if (data && data.updated_at && data.updated_at !== lastSyncedUpdatedAt) {
+          runCloudSync({});
+        }
+      } catch (e) {}
+    }
+
     window.addEventListener('online', () => {
       refreshSyncStatus();
-      setTimeout(() => runCloudSync({}), 1500);
+      setTimeout(() => checkSyncIfChanged(), 1500);
     });
     window.addEventListener('offline', () => refreshSyncStatus());
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && currentUser) {
         refreshSyncStatus();
-        runCloudSync({});
+        checkSyncIfChanged();
       }
     });
 
@@ -3311,7 +3359,7 @@ create policy "Public Access workdrive-photos" on storage.objects
         const now = Date.now();
         let presenceMap = {};
         try { presenceMap = JSON.parse(localStorage.getItem(PRESENCE_KEY) || '{}'); } catch (e) {}
-        const activeSessions = Object.values(presenceMap).filter(s => now - (s.lastSeen || 0) <= 25000);
+        const activeSessions = Object.values(presenceMap).filter(s => now - (s.lastSeen || 0) <= 90000);
 
         const byUser = new Map();
         activeSessions.forEach(s => {
@@ -3459,7 +3507,7 @@ create policy "Public Access workdrive-photos" on storage.objects
       // Remove expired sessions and older duplicate sessions of the same user on this browser
       Object.keys(presenceMap).forEach(sid => {
         const rec = presenceMap[sid];
-        const isExpired = now - (rec.lastSeen || 0) > 20000;
+        const isExpired = now - (rec.lastSeen || 0) > 90000;
         const isSameUserOldTab = sid !== TAB_SESSION_ID && (rec.name || '').trim().toLowerCase() === myKey;
         if (isExpired || isSameUserOldTab) {
           delete presenceMap[sid];
@@ -3494,12 +3542,12 @@ create policy "Public Access workdrive-photos" on storage.objects
             last_seen: now
           }, { onConflict: 'session_id' });
 
-          await supabaseClient.from('workdrive_presence').delete().lt('last_seen', now - 25000);
+          await supabaseClient.from('workdrive_presence').delete().lt('last_seen', now - 95000);
 
           const { data: cloudRows } = await supabaseClient
             .from('workdrive_presence')
             .select('*')
-            .gte('last_seen', now - 20000);
+            .gte('last_seen', now - 90000);
 
           if (Array.isArray(cloudRows)) {
             const merged = { ...presenceMap };
@@ -3542,7 +3590,7 @@ create policy "Public Access workdrive-photos" on storage.objects
         if (document.visibilityState === 'visible' && currentUser) {
           sendPresenceHeartbeat();
             }
-      }, 12000);
+      }, 60000);
     }
 
     function stopPresenceTracking() {
@@ -3569,7 +3617,7 @@ create policy "Public Access workdrive-photos" on storage.objects
         presenceMap = JSON.parse(localStorage.getItem(PRESENCE_KEY) || '{}');
       } catch (e) {}
 
-      const validSessions = Object.values(presenceMap).filter(s => now - (s.lastSeen || 0) <= 20000);
+      const validSessions = Object.values(presenceMap).filter(s => now - (s.lastSeen || 0) <= 90000);
 
       // Deduplicate by username so the same person never appears twice
       const dedupByUser = new Map();
